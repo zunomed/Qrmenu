@@ -1,0 +1,2835 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
+  <title>Saffron &amp; Ember — Dine-In Menu &amp; Ordering</title>
+
+  <!-- Editorial Typography: Fraunces (Display) + DM Sans (Body) + JetBrains Mono (Timers/Prices) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Fraunces:opsz,wght@9..144,600;9..144,700&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Fast Pure-JS Inline SVG QR Generator -->
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+
+  <style>
+    /* =====================================================================
+       DYNAMIC ACCENT PALETTE CSS VARIABLES (Updated live on theme switch)
+       ===================================================================== */
+    :root {
+      --accent: #C24924;
+      --accent-dark: #9E3818;
+      --accent-soft: #FDF1EC;
+      --accent-text: #8C3114;
+      --bg-cream: #FAF6F0;
+      --surface: #FFFFFF;
+      --ink: #1F1916;
+      --muted: #6C5F57;
+      --border: #E8DDD2;
+      --hero-dark: #241914;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background-color: var(--bg-cream);
+      color: var(--ink);
+      font-family: 'DM Sans', system-ui, -apple-system, sans-serif;
+      overflow-x: hidden;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .font-display { font-family: 'Fraunces', Georgia, serif; }
+    .font-mono { font-family: 'JetBrains Mono', monospace; }
+
+    /* Dynamic theme utilities */
+    .t-bg { background-color: var(--bg-cream); }
+    .t-surface { background-color: var(--surface); border: 1px solid var(--border); }
+    .t-border { border-color: var(--border); }
+    .t-ink { color: var(--ink); }
+    .t-muted { color: var(--muted); }
+    .t-accent { background-color: var(--accent); color: #FFFFFF; }
+    .t-accent:hover { background-color: var(--accent-dark); }
+    .t-accent-soft { background-color: var(--accent-soft); color: var(--accent-text); }
+    .t-accent-fg { color: var(--accent); }
+    .t-accent-border { border-color: var(--accent); }
+    .t-hero {
+      background: linear-gradient(135deg, var(--hero-dark) 0%, color-mix(in srgb, var(--hero-dark) 75%, var(--accent)) 100%);
+      color: #FAF6F0;
+    }
+    .t-input {
+      background-color: #FFFFFF;
+      border: 1px solid var(--border);
+      color: var(--ink);
+      outline: none;
+      transition: border-color .15s ease, box-shadow .15s ease;
+    }
+    .t-input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft);
+    }
+
+    /* Minimum 44px touch target helper */
+    .tap-min { min-height: 44px; }
+
+    /* Veg / Non-Veg standard dietary dots */
+    .diet-dot {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 14px;
+      height: 14px;
+      border-radius: 3px;
+      border: 1.5px solid #15803D;
+      flex-shrink: 0;
+    }
+    .diet-dot::after {
+      content: '';
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background-color: #15803D;
+    }
+    .diet-dot.nonveg { border-color: #B91C1C; }
+    .diet-dot.nonveg::after { background-color: #B91C1C; }
+
+    /* Responsive cached QR grid: 2 cols mobile, 3 tablet, 4 desktop */
+    .qr-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.75rem;
+    }
+    @media (min-width: 640px) { .qr-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; } }
+    @media (min-width: 1024px) { .qr-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; } }
+    .qr-svg-wrap svg {
+      width: 100%;
+      height: auto;
+      display: block;
+      max-width: 152px;
+      margin: 0 auto;
+    }
+
+    /* Hide horizontal scrollbars for clean chip rows */
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    /* Motion & Alerts */
+    @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes slideUp { from { transform: translateY(16px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+    @keyframes pulseRed {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.55); }
+      50% { box-shadow: 0 0 0 7px rgba(239, 68, 68, 0); }
+    }
+    @keyframes pulseAmber {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.55); }
+      50% { box-shadow: 0 0 0 6px rgba(245, 158, 11, 0); }
+    }
+    .anim-fade { animation: fadeIn 0.16s ease; }
+    .anim-up { animation: slideUp 0.22s cubic-bezier(0.16, 1, 0.3, 1); }
+    .pulse-urgent { animation: pulseRed 1.6s infinite; border-color: #EF4444 !important; }
+    .pulse-sound-lock { animation: pulseAmber 1.8s infinite; }
+
+    /* Dedicated Print Area (Receipts & Table QR Tents) */
+    #print-area { display: none; }
+    @media print {
+      body * { visibility: hidden !important; }
+      #print-area, #print-area * { visibility: visible !important; }
+      #print-area {
+        display: block !important;
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        background: #FFFFFF !important;
+        color: #111111 !important;
+        padding: 16px;
+      }
+      .print-avoid-break { break-inside: avoid; page-break-inside: avoid; }
+    }
+  </style>
+</head>
+<body class="min-h-screen antialiased">
+
+  <!-- Non-blocking Toast Root -->
+  <div id="toast-root" class="fixed top-4 left-3 right-3 sm:left-auto sm:right-4 sm:w-80 z-[140] flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Main App Shell -->
+  <div id="app" class="min-h-screen flex flex-col"></div>
+
+  <!-- Modal / Drawer Root -->
+  <div id="modal-root"></div>
+
+  <!-- Dedicated Print Root -->
+  <div id="print-area"></div>
+
+  <script type="module">
+    /* =====================================================================
+       1. EXACT FIREBASE CONFIGURATION & OWNER UID
+       ===================================================================== */
+    const firebaseConfig = {
+      apiKey: "AIzaSyAPv_NE9l0nEzWtYjbE4RZ8gEvk0qgAGRI",
+      authDomain: "restaurant-1c276.firebaseapp.com",
+      projectId: "restaurant-1c276",
+      storageBucket: "restaurant-1c276.firebasestorage.app",
+      messagingSenderId: "185945003031",
+      appId: "1:185945003031:web:41a7f6ef9d44dc9f86f852",
+      measurementId: "G-8443X1GFQ3"
+    };
+    const OWNER_ADMIN_UID = "KNlnQsmA62Pny0thw1acaUIZtNH3";
+
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import {
+      getAuth,
+      GoogleAuthProvider,
+      signInWithPopup,
+      signInWithRedirect,
+      getRedirectResult,
+      signOut,
+      onAuthStateChanged
+    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import {
+      getFirestore,
+      collection,
+      doc,
+      setDoc,
+      updateDoc,
+      deleteDoc,
+      onSnapshot,
+      writeBatch,
+      serverTimestamp,
+      query,
+      where
+    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    /* =====================================================================
+       2. 6-THEME ACCENT PALETTES
+       ===================================================================== */
+    const PALETTES = [
+      { id: "saffron",  name: "Saffron Ember",   accent: "#C24924", dark: "#9E3818", soft: "#FDF1EC", text: "#8C3114", hero: "#241914" },
+      { id: "emerald",  name: "Emerald Spice",   accent: "#1E6B52", dark: "#144D3B", soft: "#EAF5F1", text: "#144D3B", hero: "#12261F" },
+      { id: "indigo",   name: "Royal Indigo",    accent: "#3B4CCA", dark: "#2A389F", soft: "#EEF0FC", text: "#2A389F", hero: "#161A30" },
+      { id: "crimson",  name: "Crimson Tandoor", accent: "#A62639", dark: "#7D1B2A", soft: "#FBECEF", text: "#7D1B2A", hero: "#271217" },
+      { id: "teal",     name: "Teal Coastal",    accent: "#0E7490", dark: "#0B566B", soft: "#E8F6FA", text: "#0B566B", hero: "#10242A" },
+      { id: "gold",     name: "Espresso Gold",   accent: "#9A6B1F", dark: "#755014", soft: "#FBF4E6", text: "#755014", hero: "#241D12" }
+    ];
+
+    /* =====================================================================
+       3. DEFAULT SETTINGS & READ-ONLY STARTER MENU (NO ADMIN BYPASS)
+       ===================================================================== */
+    const DEFAULT_SETTINGS = {
+      name: "Saffron & Ember",
+      tagline: "Wood-Fired Kitchen & Contemporary Chai Bar",
+      palette: "saffron",
+      gstPercent: 5,
+      wifiSsid: "GuestWiFi",
+      wifiPass: "welcome2026",
+      upiId: "saffronember@upi",
+      orderFlow: "staff_approve", // staff_approve | direct_kitchen
+      qrBaseUrl: "",
+      contactEmail: "hello@saffronember.in",
+      receiptFooter: "Thank you for dining with us! Visit again."
+    };
+
+    const STARTER_MENU = [
+      {
+        id: "dish_broccoli",
+        name: "Truffle Malai Broccoli",
+        category: "Starters",
+        price: 340,
+        veg: true,
+        spice: 1,
+        prepTime: 14,
+        description: "Charred tenderstem broccoli glazed in smoked cashew malai, roasted green cardamom, and a whisper of white truffle oil.",
+        addons: [{ label: "Mint Walnut Chutney", price: 45 }, { label: "Extra Truffle Drizzle", price: 70 }],
+        image: "https://images.unsplash.com/photo-1626074353765-517a681e40be?auto=format&fit=crop&w=700&q=75",
+        available: true
+      },
+      {
+        id: "dish_ghee_roast",
+        name: "Smoked Chicken Ghee Roast",
+        category: "Starters",
+        price: 420,
+        veg: false,
+        spice: 3,
+        prepTime: 16,
+        description: "Fiery Mangalorean-style chicken tossed in slow-cooked cultured ghee, Byadgi chillies, and crisp curry leaves.",
+        addons: [{ label: "Neer Dosa (2 pcs)", price: 80 }, { label: "Cooling Curd Dip", price: 40 }],
+        image: "https://images.unsplash.com/photo-1599487488170-d11ec9c172f0?auto=format&fit=crop&w=700&q=75",
+        available: true
+      },
+      {
+        id: "dish_paneer_tikka",
+        name: "Saffron Paneer Tikka",
+        category: "Tandoor",
+        price: 380,
+        veg: true,
+        spice: 2,
+        prepTime: 18,
+        description: "Thick-cut artisan cottage cheese marinated overnight in saffron hung curd and blistered over live charcoal embers.",
+        addons: [{ label: "Green Mint Chutney", price: 35 }, { label: "Laccha Onion", price: 30 }],
+        image: "https://images.unsplash.com/photo-1567188040759-fb8a883dc6d8?auto=format&fit=crop&w=700&q=75",
+        available: true
+      },
+      {
+        id: "dish_dal_ember",
+        name: "24-Hour Dal Ember",
+        category: "Mains",
+        price: 360,
+        veg: true,
+        spice: 1,
+        prepTime: 12,
+        description: "Slow-simmered whole black lentils finished over glowing coals with white butter and heirloom tomato velvet.",
+        addons: [{ label: "Extra White Butter", price: 40 }, { label: "Jeera Rice Side", price: 140 }],
+        image: "https://images.unsplash.com/photo-1546833999-b9f581a1996d?auto=format&fit=crop&w=700&q=75",
+        available: true
+      },
+      {
+        id: "dish_butter_chicken",
+        name: "Old Delhi Butter Chicken",
+        category: "Mains",
+        price: 460,
+        veg: false,
+        spice: 1,
+        prepTime: 18,
+        description: "Char-grilled chicken thighs steeped in silky roasted tomato-cashew makhani sauce perfumed with kasuri methi.",
+        addons: [{ label: "Garlic Butter Naan", price: 85 }, { label: "Extra Gravy", price: 90 }],
+        image: "https://images.unsplash.com/photo-1603894584373-5ac82b2ae398?auto=format&fit=crop&w=700&q=75",
+        available: true
+      },
+      {
+        id: "dish_biryani",
+        name: "Awadhi Subz Dum Biryani",
+        category: "Biryani",
+        price: 390,
+        veg: true,
+        spice: 2,
+        prepTime: 22,
+        description: "Long-grain basmati layered with spiced seasonal vegetables, mint, saffron milk, and crispy shallots.",
+        addons: [{ label: "Burhani Garlic Raita", price: 65 }],
+        image: "https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?auto=format&fit=crop&w=700&q=75",
+        available: true
+      },
+      {
+        id: "dish_naan",
+        name: "Charcoal Garlic Naan",
+        category: "Breads",
+        price: 95,
+        veg: true,
+        spice: 0,
+        prepTime: 8,
+        description: "Blistered clay-oven flatbread brushed with browned garlic butter, sea salt flakes, and fresh coriander.",
+        addons: [{ label: "Truffle Oil Brush", price: 45 }],
+        image: "https://images.unsplash.com/photo-1601050690597-df0568f70950?auto=format&fit=crop&w=700&q=75",
+        available: true
+      },
+      {
+        id: "dish_chai",
+        name: "Kulhad Masala Chai",
+        category: "Drinks",
+        price: 130,
+        veg: true,
+        spice: 1,
+        prepTime: 6,
+        description: "Slow-brewed Assam tea infused with green cardamom, fresh ginger, and clove, served in a terracotta kulhad.",
+        addons: [{ label: "Almond Biscotti", price: 55 }],
+        image: "https://images.unsplash.com/photo-1571934811356-5cc061b6821f?auto=format&fit=crop&w=700&q=75",
+        available: true
+      }
+    ];
+
+    const FIRESTORE_RULES_TEXT = `rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isOwner() {
+      return request.auth != null && request.auth.uid == '${OWNER_ADMIN_UID}';
+    }
+
+    // Public restaurant settings, menu & tables (Admin-only writes)
+    match /settings/{docId} {
+      allow read: if true;
+      allow write: if isOwner();
+    }
+    match /menu/{docId} {
+      allow read: if true;
+      allow write: if isOwner();
+    }
+    match /tables/{docId} {
+      allow read: if true;
+      allow write: if isOwner();
+    }
+    match /staff/{docId} {
+      allow read: if true; // Needed for Staff/Chef PIN login
+      allow write: if isOwner();
+    }
+
+    // Customer & Kitchen live operational collections
+    match /orders/{docId} {
+      allow read, create, update: if true;
+      allow delete: if isOwner();
+    }
+    match /calls/{docId} {
+      allow read, create, update: if true;
+      allow delete: if isOwner();
+    }
+    match /reviews/{docId} {
+      allow read, create: if true;
+      allow delete: if isOwner();
+    }
+  }
+}`;
+
+    /* =====================================================================
+       4. BULLETPROOF TIMESTAMP PARSER (NEVER RETURNS NaN OR STUCK 00:00)
+       ===================================================================== */
+    function toEpochMs(value, fallbackMs = Date.now()) {
+      if (value == null) return fallbackMs;
+      if (typeof value === "number" && Number.isFinite(value)) {
+        return value < 1e12 ? Math.round(value * 1000) : Math.round(value);
+      }
+      if (typeof value === "string") {
+        const asNum = Number(value);
+        if (Number.isFinite(asNum) && asNum > 0) {
+          return asNum < 1e12 ? Math.round(asNum * 1000) : Math.round(asNum);
+        }
+        const parsed = Date.parse(value);
+        if (Number.isFinite(parsed)) return parsed;
+      }
+      if (typeof value === "object") {
+        if (typeof value.toMillis === "function") {
+          const ms = value.toMillis();
+          if (Number.isFinite(ms)) return ms;
+        }
+        if (typeof value.seconds === "number" && Number.isFinite(value.seconds)) {
+          const nanos = typeof value.nanoseconds === "number" ? value.nanoseconds : 0;
+          return Math.round(value.seconds * 1000 + nanos / 1e6);
+        }
+        if (value instanceof Date && Number.isFinite(value.getTime())) {
+          return value.getTime();
+        }
+      }
+      return fallbackMs;
+    }
+
+    function formatElapsed(startMs) {
+      const safeStart = toEpochMs(startMs, Date.now());
+      const diffSec = Math.max(0, Math.floor((Date.now() - safeStart) / 1000));
+      const h = Math.floor(diffSec / 3600);
+      const m = Math.floor((diffSec % 3600) / 60);
+      const s = diffSec % 60;
+      if (h > 0) return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+      return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+    }
+
+    /* =====================================================================
+       5. WEB AUDIO API SOUND ENGINE (Mobile Autoplay Unlock + Vibration)
+       ===================================================================== */
+    let audioCtx = null;
+    const SOUND_PREF_KEY = "se_sound_enabled_v1";
+    const REPEAT_PREF_KEY = "se_repeat_chime_v1";
+
+    function getAudioCtx() {
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) audioCtx = new AC();
+      }
+      return audioCtx;
+    }
+
+    function isAudioUnlocked() {
+      return Boolean(audioCtx && audioCtx.state === "running");
+    }
+
+    async function unlockAudio(silent = true) {
+      try {
+        const ctx = getAudioCtx();
+        if (!ctx) return false;
+        if (ctx.state === "suspended") await ctx.resume();
+        state.audioUnlocked = ctx.state === "running";
+        if (!silent && state.audioUnlocked) {
+          playOrderBell(true);
+          try { navigator.vibrate?.([120, 60, 120]); } catch {}
+        }
+        updateSoundBadgesInDom();
+        return state.audioUnlocked;
+      } catch {
+        return false;
+      }
+    }
+
+    function playTone(freq, startOffset, duration, gainPeak = 0.16, type = "triangle") {
+      const ctx = getAudioCtx();
+      if (!ctx || ctx.state !== "running") return;
+      const now = ctx.currentTime + startOffset;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(gainPeak, now + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + duration + 0.03);
+    }
+
+    // Authentic 3-tone restaurant service pass bell (D5 -> F#5 -> A5, played twice)
+    function playOrderBell(force = false) {
+      if (!force && !state.soundEnabled) return;
+      try {
+        const ctx = getAudioCtx();
+        if (!ctx || ctx.state !== "running") return;
+        [0, 0.55].forEach((rep) => {
+          playTone(587.33, rep + 0.00, 0.35, 0.18, "triangle");
+          playTone(739.99, rep + 0.13, 0.35, 0.16, "triangle");
+          playTone(880.00, rep + 0.26, 0.50, 0.18, "sine");
+        });
+      } catch {}
+    }
+
+    // Distinct 2-tone hospitality chime for Waiter / Clean Table calls (E5 -> C5)
+    function playCallDing(force = false) {
+      if (!force && !state.soundEnabled) return;
+      try {
+        const ctx = getAudioCtx();
+        if (!ctx || ctx.state !== "running") return;
+        playTone(659.25, 0.00, 0.32, 0.16, "sine");
+        playTone(523.25, 0.20, 0.55, 0.16, "sine");
+      } catch {}
+    }
+
+    // Warm single chime for customer status updates
+    function playStatusChime() {
+      if (!state.soundEnabled) return;
+      try {
+        const ctx = getAudioCtx();
+        if (!ctx || ctx.state !== "running") return;
+        playTone(659.25, 0, 0.4, 0.10, "sine");
+      } catch {}
+    }
+
+    function flashTitle(alertText) {
+      const orig = `${state.settings.name} — Dine-In Menu & Ordering`;
+      let ticks = 0;
+      clearInterval(window.__titleFlashTimer);
+      window.__titleFlashTimer = setInterval(() => {
+        document.title = ticks % 2 === 0 ? alertText : orig;
+        ticks++;
+        if (ticks >= 8) {
+          clearInterval(window.__titleFlashTimer);
+          document.title = state.portal === "chef"
+            ? `Kitchen KDS — ${state.settings.name}`
+            : state.portal === "staff"
+            ? `Staff Console — ${state.settings.name}`
+            : state.portal === "admin"
+            ? `Owner Admin — ${state.settings.name}`
+            : orig;
+        }
+      }, 750);
+    }
+
+    // Auto-unlock audio on first user gesture anywhere
+    ["pointerdown", "touchstart", "click"].forEach((evt) => {
+      document.addEventListener(evt, () => {
+        if (!state.audioUnlocked && state.soundEnabled) unlockAudio(true);
+      }, { passive: true, capture: true });
+    });
+
+    /* =====================================================================
+       6. APP STATE & PORTAL DETECTION
+       ===================================================================== */
+    const urlParams = new URLSearchParams(window.location.search);
+    const ACTIVE_CALL_KEY = "se_active_call_v1";
+
+    function detectPortal() {
+      const p = (urlParams.get("portal") || "").toLowerCase();
+      const h = (window.location.hash || "").replace(/^#/, "").toLowerCase();
+      const v = p || h;
+      if (v === "staff" || v === "waiter") return "staff";
+      if (v === "chef" || v === "kds" || v === "kitchen") return "chef";
+      if (v === "admin" || v === "owner") return "admin";
+      return "customer";
+    }
+
+    function loadSavedCall() {
+      try {
+        const raw = localStorage.getItem(ACTIVE_CALL_KEY);
+        return raw ? JSON.parse(raw) : null;
+      } catch { return null; }
+    }
+
+    function saveLocalCall(callObj) {
+      try {
+        if (callObj) localStorage.setItem(ACTIVE_CALL_KEY, JSON.stringify(callObj));
+        else localStorage.removeItem(ACTIVE_CALL_KEY);
+      } catch {}
+    }
+
+    const isLocalFileProtocol = window.location.protocol !== "http:" && window.location.protocol !== "https:";
+
+    const state = {
+      portal: detectPortal(), // customer | staff | chef | admin
+      customerTab: "menu",    // menu | orders | wifi | bill
+      adminTab: "overview",   // overview | menu | staff | tables | orders
+      kdsMobileCol: "sent_kitchen", // sent_kitchen | preparing | ready
+
+      tableCode: (urlParams.get("table") || urlParams.get("t") || "T1").toUpperCase(),
+      tableLockedByUrl: Boolean(urlParams.get("table") || urlParams.get("t")),
+
+      // Auth state (STRICT: zero sandbox bypass!)
+      user: null,
+      authReady: false,
+      adminAuthError: "",
+      staffSession: null, // { id, name, role }
+      chefSession: null,  // { id, name, role }
+      pinError: "",
+
+      // Audio state
+      soundEnabled: localStorage.getItem(SOUND_PREF_KEY) !== "false",
+      repeatChime: localStorage.getItem(REPEAT_PREF_KEY) === "true",
+      audioUnlocked: false,
+
+      // Firestore-backed live data
+      settings: { ...DEFAULT_SETTINGS },
+      menu: [],
+      menuLoadedFromDb: false,
+      tables: [],
+      staff: [],
+      orders: [],
+      calls: [],
+      reviews: [],
+
+      // Local optimistic active call (survives refresh with exact createdAtMs)
+      optimisticCall: loadSavedCall(),
+
+      // Customer filters & cart
+      search: "",
+      category: "All",
+      dietFilter: "all",
+      cart: [],
+      billGuests: 2,
+      billTipMode: "10",
+      billCustomTip: 0,
+      customerEmail: "",
+      reviewRating: 5,
+      reviewTags: ["Tasty Food"],
+      reviewComment: "",
+      reviewSubmitted: false,
+
+      // Admin UI state
+      ordersFilter: "all",
+      pendingDeleteKey: null,
+      headerTapTimes: []
+    };
+
+    /* Sound change-detection trackers */
+    const seenOrderIds = new Set();
+    const seenCallIds = new Set();
+    const seenKdsOrderIds = new Set();
+    const prevOrderStatuses = new Map();
+    let initialOrdersLoaded = false;
+    let initialCallsLoaded = false;
+
+    /* =====================================================================
+       7. APPLY DYNAMIC THEME & BRANDING
+       ===================================================================== */
+    function getPaletteObj(id) {
+      return PALETTES.find((p) => p.id === id) || PALETTES[0];
+    }
+
+    function applyPaletteToRoot(paletteId) {
+      const p = getPaletteObj(paletteId);
+      const r = document.documentElement.style;
+      r.setProperty("--accent", p.accent);
+      r.setProperty("--accent-dark", p.dark);
+      r.setProperty("--accent-soft", p.soft);
+      r.setProperty("--accent-text", p.text);
+      r.setProperty("--hero-dark", p.hero);
+    }
+
+    function applyBranding() {
+      applyPaletteToRoot(state.settings.palette);
+      const name = (state.settings.name || DEFAULT_SETTINGS.name).trim();
+      document.title = state.portal === "chef"
+        ? `Kitchen KDS — ${name}`
+        : state.portal === "staff"
+        ? `Staff Console — ${name}`
+        : state.portal === "admin"
+        ? `Owner Admin — ${name}`
+        : `${name} — Dine-In Menu & Ordering`;
+    }
+
+    /* =====================================================================
+       8. CACHED PURE-JS INLINE SVG QR GENERATOR (Zero Lag)
+       ===================================================================== */
+    const qrSvgCache = new Map();
+
+    function getQrSvg(text, cellSize = 4) {
+      const key = `${text}__${cellSize}`;
+      if (qrSvgCache.has(key)) return qrSvgCache.get(key);
+      try {
+        if (typeof window.qrcode !== "function") {
+          return `<div class="p-3 text-[10px] text-center t-muted border border-dashed rounded-xl">QR lib offline</div>`;
+        }
+        const qr = window.qrcode(0, "M");
+        qr.addData(String(text));
+        qr.make();
+        const svg = qr.createSvgTag({ cellSize, margin: 2, scalable: true });
+        qrSvgCache.set(key, svg);
+        return svg;
+      } catch {
+        return `<div class="p-3 text-[10px] text-center text-red-600">QR Error</div>`;
+      }
+    }
+
+    function getBaseUrl() {
+      const custom = (state.settings.qrBaseUrl || "").trim();
+      if (custom) return custom.replace(/[?#].*$/, "");
+      if (isLocalFileProtocol) return "https://restaurant-1c276.web.app/";
+      return (window.location.origin + window.location.pathname).replace(/[?#].*$/, "");
+    }
+
+    function getPortalUrl(p) {
+      const base = getBaseUrl();
+      return !p || p === "customer" ? base : `${base}?portal=${encodeURIComponent(p)}`;
+    }
+
+    function downloadQrPng(url, filename) {
+      const svgStr = getQrSvg(url, 8);
+      const blob = new Blob([svgStr], { type: "image/svg+xml;charset=utf-8" });
+      const blobUrl = URL.createObjectURL(blob);
+      const img = new Image();
+      img.onload = () => {
+        const size = 512;
+        const canvas = document.createElement("canvas");
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#FFFFFF";
+        ctx.fillRect(0, 0, size, size);
+        ctx.drawImage(img, 24, 24, size - 48, size - 48);
+        URL.revokeObjectURL(blobUrl);
+        const a = document.createElement("a");
+        a.download = filename;
+        a.href = canvas.toDataURL("image/png");
+        a.click();
+        toast(`Downloaded ${filename}`, "success");
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(blobUrl);
+        toast("PNG export failed", "error");
+      };
+      img.src = blobUrl;
+    }
+
+    /* =====================================================================
+       9. UTILITIES (XSS Escape, Money, Copy, Toast, Dish Fallback)
+       ===================================================================== */
+    function esc(s) {
+      return String(s ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function money(n) {
+      const v = Number(n || 0);
+      return `₹${v.toLocaleString("en-IN", { maximumFractionDigits: v % 1 === 0 ? 0 : 2 })}`;
+    }
+
+    function uid(prefix = "id") {
+      return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    }
+
+    function copyText(text, msg = "Copied!") {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand("copy");
+        toast(msg, "success");
+      } catch {
+        toast("Could not copy text", "error");
+      }
+      ta.remove();
+    }
+
+    function toast(msg, type = "info") {
+      const root = document.getElementById("toast-root");
+      if (!root) return;
+      const el = document.createElement("div");
+      const cls = type === "success" ? "bg-emerald-700 text-white"
+        : type === "error" ? "bg-red-700 text-white"
+        : type === "warn" ? "bg-amber-600 text-white"
+        : type === "alert" ? "bg-red-600 text-white ring-2 ring-white/60"
+        : "bg-neutral-900 text-white";
+      el.className = `${cls} pointer-events-auto rounded-2xl px-4 py-3 text-xs font-semibold shadow-2xl flex items-center gap-2 anim-up`;
+      el.innerHTML = `<span>${esc(msg)}</span>`;
+      root.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = "0";
+        el.style.transition = "opacity 0.25s";
+        setTimeout(() => el.remove(), 260);
+      }, 3200);
+    }
+
+    const SVG_DISH_FALLBACK = "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(
+      `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 120'><rect width='120' height='120' fill='#F3ECE4'/><circle cx='60' cy='60' r='34' fill='none' stroke='#C2B3A4' stroke-width='4'/><circle cx='60' cy='60' r='20' fill='none' stroke='#C2B3A4' stroke-width='2.5'/></svg>`
+    );
+
+    function dishImgTag(dish, cls = "w-full h-full object-cover") {
+      const src = dish?.image ? esc(dish.image) : SVG_DISH_FALLBACK;
+      return `<img src="${src}" alt="${esc(dish?.name || "Dish")}" loading="lazy" class="${cls}" onerror="this.onerror=null;this.src='${SVG_DISH_FALLBACK}';" />`;
+    }
+
+    function isOwner() {
+      return Boolean(state.user && state.user.uid === OWNER_ADMIN_UID);
+    }
+
+    /* =====================================================================
+       10. SINGLE GLOBAL 1-SECOND TIMER TICK LOOP (Zero Flicker, Direct DOM)
+       ===================================================================== */
+    function tickAllTimers() {
+      const clk = document.getElementById("kds-live-clock");
+      if (clk) clk.textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
+      document.querySelectorAll("[data-timer-start]").forEach((el) => {
+        const startMs = toEpochMs(el.getAttribute("data-timer-start"), Date.now());
+        el.textContent = formatElapsed(startMs);
+
+        const mins = Math.max(0, (Date.now() - startMs) / 60000);
+        const mode = el.getAttribute("data-timer-urgency");
+
+        if (mode === "call") {
+          const wrap = el.closest("[data-urgency-wrap]");
+          if (wrap) {
+            wrap.classList.remove("border-amber-400", "border-red-500", "bg-amber-50", "bg-red-50");
+            if (mins >= 5) wrap.classList.add("border-red-500", "bg-red-50");
+            else if (mins >= 2) wrap.classList.add("border-amber-400", "bg-amber-50");
+          }
+        } else if (mode === "kds") {
+          const card = el.closest("[data-kds-card]");
+          const hdr = el.closest("[data-kds-hdr]");
+          if (card && hdr && el.getAttribute("data-kds-ready") !== "1") {
+            hdr.classList.remove("bg-emerald-800", "bg-amber-600", "bg-red-700");
+            card.classList.remove("pulse-urgent");
+            if (mins >= 18) {
+              hdr.classList.add("bg-red-700");
+              card.classList.add("pulse-urgent");
+            } else if (mins >= 10) {
+              hdr.classList.add("bg-amber-600");
+            } else {
+              hdr.classList.add("bg-emerald-800");
+            }
+          }
+        }
+      });
+    }
+    setInterval(tickAllTimers, 1000);
+
+    // Optional Repeat Chime every 15s while unacknowledged new orders / open calls remain
+    setInterval(() => {
+      if (!state.repeatChime || !state.soundEnabled || !isAudioUnlocked()) return;
+      if (state.portal === "staff" && state.staffSession) {
+        const hasPending = state.orders.some((o) => o.status === "pending_staff");
+        const hasCalls = state.calls.some((c) => c.status === "open");
+        if (hasPending) playOrderBell();
+        else if (hasCalls) playCallDing();
+      } else if (state.portal === "chef" && state.chefSession) {
+        const hasNew = state.orders.some((o) => o.status === "sent_kitchen");
+        if (hasNew) playOrderBell();
+      }
+    }, 15000);
+
+    /* =====================================================================
+       11. FIREBASE INITIALIZATION & REAL-TIME LISTENERS
+       ===================================================================== */
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+
+    // Handle redirect login result on mobile browsers
+    getRedirectResult(auth).then((res) => {
+      if (res?.user) {
+        state.user = res.user;
+        if (res.user.uid === OWNER_ADMIN_UID) {
+          toast("Signed in as Owner!", "success");
+        }
+        render();
+      }
+    }).catch((err) => {
+      state.adminAuthError = formatAuthError(err);
+      render();
+    });
+
+    onAuthStateChanged(auth, (user) => {
+      state.user = user || null;
+      state.authReady = true;
+      if (user && user.uid === OWNER_ADMIN_UID) {
+        state.adminAuthError = "";
+      }
+      render();
+    });
+
+    function formatAuthError(err) {
+      const code = err?.code || "";
+      if (isLocalFileProtocol) {
+        return `Google Sign-In cannot run from a local file viewer (${window.location.protocol}). Host this index.html on Firebase Hosting, Netlify, Vercel, or GitHub Pages, and add that domain under Firebase Console → Authentication → Settings → Authorized domains.`;
+      }
+      if (code === "auth/unauthorized-domain") {
+        return `Unauthorized domain: "${window.location.hostname}". Add this domain in Firebase Console → Authentication → Settings → Authorized domains.`;
+      }
+      if (code === "auth/popup-blocked") {
+        return "Popup was blocked by your browser. Tap \"Sign in via Redirect (Mobile)\" below.";
+      }
+      if (code === "auth/cancelled-popup-request" || code === "auth/popup-closed-by-user") {
+        return "Sign-in popup was closed or cancelled. Please try again, or use \"Sign in via Redirect (Mobile)\".";
+      }
+      if (code === "auth/operation-not-supported-in-this-environment") {
+        return "This embedded viewer does not support Google Sign-In popups. Open this hosted page in Chrome/Safari.";
+      }
+      return err?.message || "Google Sign-In failed. Please try again.";
+    }
+
+    function onFsErr(err) {
+      console.warn("Firestore listener error:", err?.code, err?.message);
+    }
+
+    function startListeners() {
+      // 1. Settings (settings/restaurant)
+      onSnapshot(doc(db, "settings", "restaurant"), (snap) => {
+        if (snap.exists()) {
+          state.settings = { ...DEFAULT_SETTINGS, ...snap.data() };
+        }
+        applyBranding();
+        render();
+      }, onFsErr);
+
+      // 2. Menu
+      onSnapshot(collection(db, "menu"), (snap) => {
+        state.menuLoadedFromDb = true;
+        state.menu = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        render();
+      }, onFsErr);
+
+      // 3. Tables
+      onSnapshot(collection(db, "tables"), (snap) => {
+        state.tables = snap.docs
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .sort((a, b) => String(a.code).localeCompare(String(b.code), undefined, { numeric: true }));
+        render();
+      }, onFsErr);
+
+      // 4. Staff
+      onSnapshot(collection(db, "staff"), (snap) => {
+        state.staff = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        render();
+      }, onFsErr);
+
+      // 5. Orders (bug-free change detection for Staff, KDS & Customer chimes)
+      onSnapshot(collection(db, "orders"), (snap) => {
+        const list = snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            ...data,
+            createdAtMs: toEpochMs(data.createdAtMs ?? data.createdAt, Date.now()),
+            sentToKitchenAtMs: data.sentToKitchenAtMs ? toEpochMs(data.sentToKitchenAtMs, Date.now()) : null
+          };
+        }).sort((a, b) => b.createdAtMs - a.createdAtMs);
+
+        if (!initialOrdersLoaded) {
+          list.forEach((o) => {
+            seenOrderIds.add(o.id);
+            if (o.status === "sent_kitchen") seenKdsOrderIds.add(o.id);
+            prevOrderStatuses.set(o.id, o.status);
+          });
+          initialOrdersLoaded = true;
+        } else {
+          list.forEach((o) => {
+            const isNew = !seenOrderIds.has(o.id);
+            const prevStatus = prevOrderStatuses.get(o.id);
+
+            if (isNew) {
+              seenOrderIds.add(o.id);
+              // Staff alerts on new pending_staff order
+              if (state.portal === "staff" && o.status === "pending_staff") {
+                playOrderBell();
+                try { navigator.vibrate?.([250, 100, 250]); } catch {}
+                toast(`🔔 NEW ORDER — Table ${o.tableId}`, "alert");
+                flashTitle(`(1) NEW ORDER — T${o.tableId}`);
+              }
+            }
+
+            // Chef KDS alerts whenever an order newly enters sent_kitchen
+            if (o.status === "sent_kitchen" && !seenKdsOrderIds.has(o.id)) {
+              seenKdsOrderIds.add(o.id);
+              if (state.portal === "chef") {
+                playOrderBell();
+                try { navigator.vibrate?.([250, 100, 250]); } catch {}
+                toast(`🔥 KITCHEN ORDER — Table ${o.tableId}`, "alert");
+                flashTitle(`(1) COOK — Table ${o.tableId}`);
+              }
+            }
+
+            // Customer chime when their own table's order changes status
+            if (state.portal === "customer" && o.tableId === state.tableCode && prevStatus && prevStatus !== o.status) {
+              playStatusChime();
+              const label = o.status === "sent_kitchen" ? "Sent to Kitchen"
+                : o.status === "preparing" ? "Chef started preparing!"
+                : o.status === "ready" ? "Your order is READY!"
+                : o.status === "served" ? "Served — Enjoy!"
+                : o.status;
+              toast(`Order #${o.orderNumber || o.id.slice(-4)}: ${label}`, "success");
+            }
+
+            prevOrderStatuses.set(o.id, o.status);
+          });
+        }
+
+        state.orders = list;
+        render();
+      }, onFsErr);
+
+      // 6. Service & Clean Table Calls
+      onSnapshot(collection(db, "calls"), (snap) => {
+        const list = snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            ...data,
+            createdAtMs: toEpochMs(data.createdAtMs ?? data.createdAt, Date.now())
+          };
+        }).sort((a, b) => b.createdAtMs - a.createdAtMs);
+
+        if (!initialCallsLoaded) {
+          list.forEach((c) => seenCallIds.add(c.id));
+          initialCallsLoaded = true;
+        } else {
+          list.forEach((c) => {
+            if (!seenCallIds.has(c.id) && c.status === "open") {
+              seenCallIds.add(c.id);
+              if (state.portal === "staff") {
+                playCallDing();
+                try { navigator.vibrate?.([200, 80, 200]); } catch {}
+                toast(`🔔 ${c.type} — Table ${c.tableId}`, "warn");
+                flashTitle(`CALL: ${c.tableId}`);
+              }
+            }
+          });
+        }
+
+        // Sync optimistic local call with Firestore truth
+        if (state.optimisticCall) {
+          const match = list.find((c) => c.id === state.optimisticCall.id);
+          if (match && match.status !== "open") {
+            state.optimisticCall = null;
+            saveLocalCall(null);
+          }
+        }
+
+        state.calls = list;
+        render();
+      }, onFsErr);
+
+      // 7. Reviews
+      onSnapshot(collection(db, "reviews"), (snap) => {
+        state.reviews = snap.docs
+          .map((d) => ({ id: d.id, ...d.data(), createdAtMs: toEpochMs(d.data().createdAtMs ?? d.data().createdAt, Date.now()) }))
+          .sort((a, b) => b.createdAtMs - a.createdAtMs);
+        render();
+      }, onFsErr);
+    }
+
+    // Active menu helper: displays STARTER_MENU as read-only visual fallback if Firestore menu is completely empty
+    function getVisibleMenu() {
+      return state.menu.length > 0 ? state.menu : STARTER_MENU;
+    }
+
+    /* =====================================================================
+       12. BILLING CALCULATIONS
+       ===================================================================== */
+    function getUnpaidTableOrders(tableId) {
+      return state.orders.filter((o) => o.tableId === tableId && o.paymentStatus !== "paid" && o.status !== "cancelled");
+    }
+
+    function getTableBill(tableId) {
+      const orders = getUnpaidTableOrders(tableId);
+      const items = [];
+      let subtotal = 0;
+      orders.forEach((o) => {
+        subtotal += Number(o.subtotal || 0);
+        (o.items || []).forEach((it) => {
+          items.push({ ...it, lineTotal: Number(it.unitPrice || it.price || 0) * Number(it.qty || 1) });
+        });
+      });
+      const gstPct = Number(state.settings.gstPercent ?? 5);
+      const gst = (subtotal * gstPct) / 100;
+      const tip = state.billTipMode === "custom"
+        ? Math.max(0, Number(state.billCustomTip || 0))
+        : (subtotal * Number(state.billTipMode || 0)) / 100;
+      const total = subtotal + gst + tip;
+      return { orders, items, subtotal, gstPct, gst, tip, total };
+    }
+
+    /* =====================================================================
+       13. MODAL HELPERS & SECRET 5-TAP PORTAL SWITCHER
+       ===================================================================== */
+    function openModal(html, maxW = "max-w-md") {
+      document.getElementById("modal-root").innerHTML = `
+        <div id="modal-backdrop" class="fixed inset-0 z-[120] bg-black/55 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4 anim-fade">
+          <div class="t-surface w-full ${maxW} rounded-t-3xl sm:rounded-3xl max-h-[90vh] overflow-y-auto shadow-2xl anim-up">${html}</div>
+        </div>
+      `;
+      document.getElementById("modal-backdrop").addEventListener("click", (e) => {
+        if (e.target.id === "modal-backdrop") closeModal();
+      });
+    }
+    function closeModal() {
+      const el = document.getElementById("modal-root");
+      if (el) el.innerHTML = "";
+    }
+    window.__closeModal = closeModal;
+
+    window.__headerTap = () => {
+      const now = Date.now();
+      state.headerTapTimes = state.headerTapTimes.filter((t) => now - t < 2500);
+      state.headerTapTimes.push(now);
+      if (state.headerTapTimes.length >= 5) {
+        state.headerTapTimes = [];
+        openModal(`
+          <div class="p-5 space-y-3">
+            <div class="flex justify-between items-center"><h3 class="font-display font-bold text-lg">Portal Switcher</h3><button onclick="window.__closeModal()" class="t-muted font-bold text-lg">✕</button></div>
+            <div class="space-y-2">
+              <button onclick="window.__switchPortal('customer')" class="w-full tap-min rounded-2xl t-surface font-bold text-xs">Customer Menu</button>
+              <button onclick="window.__switchPortal('staff')" class="w-full tap-min rounded-2xl t-surface font-bold text-xs">Staff Console (PIN)</button>
+              <button onclick="window.__switchPortal('chef')" class="w-full tap-min rounded-2xl bg-[#181C23] text-white font-bold text-xs">Kitchen KDS (PIN)</button>
+              <button onclick="window.__switchPortal('admin')" class="w-full tap-min rounded-2xl t-accent font-bold text-xs">Owner Admin (Google Login)</button>
+            </div>
+          </div>
+        `, "max-w-xs");
+      }
+    };
+
+    window.__switchPortal = (p) => {
+      closeModal();
+      state.portal = p;
+      state.pinError = "";
+      applyBranding();
+      render();
+      window.scrollTo(0, 0);
+    };
+
+    /* Sound Status Pill Helper (Updates DOM instantly on unlock) */
+    function renderSoundControls(dark = false) {
+      const unlocked = isAudioUnlocked() && state.soundEnabled;
+      const baseBtn = dark ? "bg-white/10 text-white hover:bg-white/20" : "bg-white/15 text-white hover:bg-white/25";
+      return `
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <button data-sound-pill onclick="window.__toggleSoundBtn()" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1 transition ${unlocked ? "bg-emerald-600 text-white" : "bg-amber-500 text-neutral-950 pulse-sound-lock"}">
+            ${unlocked ? "🔊 Sound On" : "🔇 Tap to Enable Sound"}
+          </button>
+          <button onclick="window.__testBellBtn()" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold ${baseBtn}">Test Bell</button>
+          <button onclick="window.__toggleRepeatChime()" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold ${state.repeatChime ? "bg-amber-400 text-neutral-950" : baseBtn}">
+            ${state.repeatChime ? "🔁 Repeat ON" : "Repeat OFF"}
+          </button>
+        </div>
+      `;
+    }
+
+    function updateSoundBadgesInDom() {
+      const unlocked = isAudioUnlocked() && state.soundEnabled;
+      document.querySelectorAll("[data-sound-pill]").forEach((el) => {
+        el.textContent = unlocked ? "🔊 Sound On" : "🔇 Tap to Enable Sound";
+        el.classList.toggle("bg-emerald-600", unlocked);
+        el.classList.toggle("text-white", unlocked);
+        el.classList.toggle("bg-amber-500", !unlocked);
+        el.classList.toggle("text-neutral-950", !unlocked);
+        el.classList.toggle("pulse-sound-lock", !unlocked);
+      });
+    }
+
+    /* =====================================================================
+       14. STRICT CUSTOMER-ONLY PORTAL (ZERO ADMIN/STAFF/LOCK/STATUS BADGES)
+       ===================================================================== */
+    function getCustomerActiveCall() {
+      const dbCall = state.calls.find((c) => c.tableId === state.tableCode && c.status === "open");
+      if (dbCall) return dbCall;
+      if (state.optimisticCall && state.optimisticCall.tableId === state.tableCode && state.optimisticCall.status === "open") {
+        return state.optimisticCall;
+      }
+      return null;
+    }
+
+    function renderCustomerView() {
+      const s = state.settings;
+      const activeCall = getCustomerActiveCall();
+      const unpaidCount = getUnpaidTableOrders(state.tableCode).length;
+      const cartCount = state.cart.reduce((a, i) => a + i.qty, 0);
+      const cartSub = state.cart.reduce((a, i) => a + i.unitPrice * i.qty, 0);
+
+      return `
+        <!-- Pure Customer Header: ZERO lock icons, ZERO admin/staff links, ZERO status badges -->
+        <header class="sticky top-0 z-40 t-bg/95 backdrop-blur-md border-b t-border">
+          <div class="max-w-3xl mx-auto px-4 pt-3 pb-2 flex items-start justify-between gap-3">
+            <div class="min-w-0 flex-1">
+              <div onclick="window.__headerTap()" class="font-display font-bold text-lg leading-tight t-ink break-words select-none">${esc(s.name)}</div>
+              <div class="text-[11px] t-muted truncate mt-0.5">${esc(s.tagline)}</div>
+            </div>
+            <button onclick="${state.tableLockedByUrl ? "" : "window.__openTablePicker()"}" class="flex-shrink-0 px-3 py-1.5 rounded-full text-xs font-bold t-accent-soft flex items-center gap-1">
+              <span>🪑</span><span>${esc(state.tableCode)}</span>
+            </button>
+          </div>
+          <div class="max-w-3xl mx-auto px-4 pb-2.5 flex gap-1.5 overflow-x-auto no-scrollbar">
+            ${[
+              ["menu", "Menu"],
+              ["orders", `Orders${unpaidCount ? ` (${unpaidCount})` : ""}`],
+              ["wifi", "WiFi & Games"],
+              ["bill", "Bill & Pay"]
+            ].map(([id, label]) => `
+              <button onclick="window.__setCustomerTab('${id}')" class="px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap transition ${state.customerTab === id ? "t-accent shadow-sm" : "t-muted hover:bg-black/5"}">${label}</button>
+            `).join("")}
+          </div>
+        </header>
+
+        <main class="flex-1 max-w-3xl w-full mx-auto px-4 pt-4 pb-28">
+          ${activeCall ? `
+            <div data-urgency-wrap class="mb-4 px-4 py-3 rounded-2xl t-surface border-2 t-accent-border flex items-center justify-between gap-2 transition-colors">
+              <div class="min-w-0">
+                <div class="text-xs font-bold t-ink truncate">🔔 ${esc(activeCall.type)} — Staff notified</div>
+                <div class="text-[11px] t-muted">Waiting time: <strong class="font-mono t-accent-fg" data-timer-start="${toEpochMs(activeCall.createdAtMs, Date.now())}" data-timer-urgency="call">${formatElapsed(activeCall.createdAtMs)}</strong></div>
+              </div>
+              <button onclick="window.__cancelCall('${esc(activeCall.id)}')" class="px-3 py-1.5 rounded-xl bg-black/5 hover:bg-black/10 text-xs font-bold t-ink flex-shrink-0">Cancel</button>
+            </div>
+          ` : ""}
+
+          ${state.customerTab === "menu" ? renderCustomerMenu() : ""}
+          ${state.customerTab === "orders" ? renderCustomerOrders() : ""}
+          ${state.customerTab === "wifi" ? renderCustomerWifiGames() : ""}
+          ${state.customerTab === "bill" ? renderCustomerBill() : ""}
+        </main>
+
+        <!-- Floating Call Waiter Bell FAB -->
+        <button onclick="window.__openCallModal()" class="fixed right-4 ${cartCount > 0 && state.customerTab === "menu" ? "bottom-24" : "bottom-6"} z-40 w-14 h-14 rounded-full t-accent shadow-2xl flex items-center justify-center active:scale-95 transition" title="Call Waiter">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.4-1.4A2 2 0 0118 14.2V11a6 6 0 00-4-5.7V5a2 2 0 10-4 0v.3C7.7 6.2 6 8.4 6 11v3.2a2 2 0 01-.6 1.4L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/></svg>
+        </button>
+
+        ${cartCount > 0 ? `
+          <div class="fixed bottom-4 left-4 right-4 z-40 max-w-md mx-auto">
+            <button onclick="window.__openCartModal()" class="w-full tap-min t-accent rounded-2xl px-5 py-3.5 shadow-2xl flex items-center justify-between font-bold text-sm active:scale-[0.98] transition">
+              <div class="flex items-center gap-2.5"><span class="bg-white/20 px-2.5 py-0.5 rounded-lg font-mono text-xs">${cartCount}</span><span>View Order</span></div>
+              <span class="font-mono">${money(cartSub)} →</span>
+            </button>
+          </div>
+        ` : ""}
+      `;
+    }
+
+    function renderCustomerMenu() {
+      const dishes = getVisibleMenu();
+      const cats = ["All", ...new Set(dishes.map((d) => d.category).filter(Boolean))];
+      const q = state.search.trim().toLowerCase();
+      const filtered = dishes.filter((d) => {
+        if (state.category !== "All" && d.category !== state.category) return false;
+        if (state.dietFilter === "veg" && !d.veg) return false;
+        if (state.dietFilter === "nonveg" && d.veg) return false;
+        if (q && !`${d.name} ${d.description || ""}`.toLowerCase().includes(q)) return false;
+        return true;
+      });
+
+      return `
+        <div class="t-hero rounded-3xl p-5 mb-4">
+          <div class="text-[11px] font-bold uppercase tracking-wider opacity-85 mb-1">Table ${esc(state.tableCode)} · Dine-In Menu</div>
+          <h1 class="font-display text-2xl sm:text-3xl font-bold leading-tight">Welcome to ${esc(state.settings.name)}</h1>
+          <p class="text-xs opacity-80 mt-1.5">Tap any dish to customize spice, add-ons, and place your order directly from your table.</p>
+        </div>
+
+        <div class="flex gap-2 mb-3">
+          <input type="text" value="${esc(state.search)}" oninput="window.__setSearch(this.value)" placeholder="Search dishes..." class="flex-1 min-w-0 t-input rounded-2xl px-4 py-2.5 text-sm" />
+          <div class="flex t-surface rounded-2xl p-1 flex-shrink-0">
+            ${[["all", "All"], ["veg", "Veg"], ["nonveg", "Non"]].map(([v, l]) => `
+              <button onclick="window.__setDiet('${v}')" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition ${state.dietFilter === v ? "t-accent" : "t-muted"}">${l}</button>
+            `).join("")}
+          </div>
+        </div>
+
+        <div class="flex gap-1.5 overflow-x-auto no-scrollbar pb-2 mb-3">
+          ${cats.map((c) => `
+            <button onclick="window.__setCat('${esc(c)}')" class="px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition ${state.category === c ? "t-accent shadow-sm" : "t-surface t-muted"}">${esc(c)}</button>
+          `).join("")}
+        </div>
+
+        ${filtered.length === 0 ? `
+          <div class="t-surface rounded-3xl p-10 text-center">
+            <div class="text-3xl mb-2">🍽️</div>
+            <p class="font-display font-bold">No dishes found</p>
+            <p class="text-xs t-muted mt-1">Try another search or category.</p>
+          </div>
+        ` : `
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            ${filtered.map((d) => {
+              const soldOut = d.available === false;
+              const qtyInCart = state.cart.filter((i) => i.dishId === d.id).reduce((s, i) => s + i.qty, 0);
+              return `
+                <article onclick="window.__openDishDetail('${esc(d.id)}')" class="t-surface rounded-3xl p-3 flex gap-3 cursor-pointer hover:shadow-md transition ${soldOut ? "opacity-60" : ""}">
+                  <div class="w-24 h-24 rounded-2xl overflow-hidden flex-shrink-0 relative bg-stone-100">
+                    ${dishImgTag(d)}
+                    ${soldOut ? `<div class="absolute inset-0 bg-black/60 flex items-center justify-center text-[10px] font-bold text-white uppercase">Sold Out</div>` : ""}
+                  </div>
+                  <div class="flex-1 min-w-0 flex flex-col justify-between">
+                    <div>
+                      <div class="flex items-center gap-1.5 mb-0.5">
+                        <span class="diet-dot ${d.veg ? "" : "nonveg"}"></span>
+                        <span class="text-[10px] t-muted font-semibold">${d.prepTime || 15}m ${d.spice ? `· ${"🌶".repeat(Math.min(3, d.spice))}` : ""}</span>
+                      </div>
+                      <h3 class="font-display font-bold text-sm leading-snug t-ink truncate">${esc(d.name)}</h3>
+                      <p class="text-[11px] t-muted line-clamp-2 mt-0.5">${esc(d.description || "")}</p>
+                    </div>
+                    <div class="flex items-center justify-between mt-2">
+                      <span class="font-mono font-bold text-sm t-ink">${money(d.price)}</span>
+                      ${soldOut ? `<span class="text-[10px] t-muted font-bold">Unavailable</span>` : `
+                        <button onclick="event.stopPropagation(); window.__quickAdd('${esc(d.id)}')" class="px-3.5 py-1.5 rounded-xl text-xs font-bold transition ${qtyInCart ? "t-accent" : "t-accent-soft"}">
+                          ${qtyInCart ? `Added (${qtyInCart})` : "+ Add"}
+                        </button>
+                      `}
+                    </div>
+                  </div>
+                </article>
+              `;
+            }).join("")}
+          </div>
+        `}
+      `;
+    }
+
+    function renderCustomerOrders() {
+      const myOrders = state.orders.filter((o) => o.tableId === state.tableCode);
+      const steps = [
+        { k: "pending_staff", l: "Placed" },
+        { k: "sent_kitchen", l: "Accepted" },
+        { k: "preparing", l: "Cooking" },
+        { k: "ready", l: "Ready" },
+        { k: "served", l: "Served" }
+      ];
+      const idxOf = (st) => steps.findIndex((s) => s.k === st);
+
+      return `
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h2 class="font-display text-2xl font-bold">Order Tracker</h2>
+            <p class="text-xs t-muted">Live status for Table ${esc(state.tableCode)}</p>
+          </div>
+          <button onclick="window.__setCustomerTab('menu')" class="px-3.5 py-2 rounded-xl text-xs font-bold t-accent-soft">+ Add More</button>
+        </div>
+        ${myOrders.length === 0 ? `
+          <div class="t-surface rounded-3xl p-10 text-center">
+            <div class="text-4xl mb-2">🍳</div>
+            <p class="font-display font-bold text-base">No orders yet</p>
+            <p class="text-xs t-muted mt-1">Place an order from Menu to track live cooking progress here.</p>
+          </div>
+        ` : `
+          <div class="space-y-4">
+            ${myOrders.map((o) => {
+              const r = idxOf(o.status);
+              const done = o.status === "served" || o.status === "cancelled";
+              return `
+                <div class="t-surface rounded-3xl p-4">
+                  <div class="flex justify-between items-start mb-3">
+                    <div>
+                      <span class="font-mono font-bold text-sm">#${esc(o.orderNumber || o.id.slice(-4))}</span>
+                      ${o.paymentStatus === "paid" ? `<span class="ml-2 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">Paid</span>` : ""}
+                      <div class="text-[11px] t-muted mt-0.5">${new Date(o.createdAtMs).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</div>
+                    </div>
+                    <div class="text-right">
+                      <div class="font-mono text-xs font-bold t-accent-fg">
+                        ${done ? o.status.toUpperCase() : `<span data-timer-start="${o.createdAtMs}">${formatElapsed(o.createdAtMs)}</span>`}
+                      </div>
+                      <div class="font-mono text-xs t-muted">${money(o.total)}</div>
+                    </div>
+                  </div>
+                  <div class="flex gap-1 my-3">
+                    ${steps.map((st, idx) => `
+                      <div class="flex-1 text-center">
+                        <div class="h-1.5 rounded-full mb-1 ${idx <= r ? "t-accent" : "bg-black/10"}"></div>
+                        <span class="text-[10px] font-semibold ${idx <= r ? "t-ink" : "t-muted"}">${st.l}</span>
+                      </div>
+                    `).join("")}
+                  </div>
+                  <div class="border-t t-border pt-2.5 space-y-1 text-xs">
+                    ${(o.items || []).map((i) => `<div class="flex justify-between"><span><strong>${i.qty}×</strong> ${esc(i.name)}</span><span class="font-mono t-muted">${money((i.unitPrice || i.price) * i.qty)}</span></div>`).join("")}
+                  </div>
+                </div>
+              `;
+            }).join("")}
+          </div>
+        `}
+      `;
+    }
+
+    function renderCustomerWifiGames() {
+      const wifiPayload = `WIFI:T:WPA;S:${state.settings.wifiSsid || "GuestWiFi"};P:${state.settings.wifiPass || ""};;`;
+      const wifiSvg = getQrSvg(wifiPayload, 4);
+
+      return `
+        <div class="mb-4">
+          <h2 class="font-display text-2xl font-bold">WiFi &amp; Games</h2>
+          <p class="text-xs t-muted">Connect to complimentary guest WiFi and enjoy quick table games while you wait.</p>
+        </div>
+
+        <div class="t-surface rounded-3xl p-5 flex items-center justify-between gap-4 mb-6">
+          <div class="min-w-0">
+            <div class="text-[11px] font-bold uppercase tracking-wider t-accent-fg">Guest WiFi</div>
+            <h3 class="font-display text-lg font-bold mt-0.5 truncate">${esc(state.settings.wifiSsid || "GuestWiFi")}</h3>
+            <p class="text-xs t-muted font-mono mt-1">Pass: <strong class="t-ink">${esc(state.settings.wifiPass || "—")}</strong></p>
+            <button onclick="window.__copyAny('${esc(state.settings.wifiPass || "")}','WiFi password copied!')" class="mt-3 px-4 py-2 rounded-xl t-accent text-xs font-bold shadow-sm">Copy Password</button>
+          </div>
+          <div class="bg-white p-2 rounded-2xl border t-border w-28 flex-shrink-0 qr-svg-wrap">${wifiSvg}</div>
+        </div>
+
+        <h3 class="font-display text-lg font-bold mb-3">Play While You Wait</h3>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+          <div class="t-surface rounded-3xl p-4 flex flex-col justify-between">
+            <div><div class="text-3xl mb-2">🃏</div><h4 class="font-display font-bold text-base">Spice Memory Flip</h4><p class="text-xs t-muted mt-1">Match 6 spice &amp; food pairs as fast as you can.</p></div>
+            <button onclick="window.__openMemoryGame()" class="mt-4 w-full tap-min rounded-xl t-accent-soft text-xs font-bold">Play Memory</button>
+          </div>
+          <div class="t-surface rounded-3xl p-4 flex flex-col justify-between">
+            <div><div class="text-3xl mb-2">⭕</div><h4 class="font-display font-bold text-base">Tic-Tac-Toe vs Chef</h4><p class="text-xs t-muted mt-1">Challenge our kitchen bot to a quick round.</p></div>
+            <button onclick="window.__openTttGame()" class="mt-4 w-full tap-min rounded-xl t-accent-soft text-xs font-bold">Play Game</button>
+          </div>
+          <div class="t-surface rounded-3xl p-4 flex flex-col justify-between">
+            <div><div class="text-3xl mb-2">🧠</div><h4 class="font-display font-bold text-base">Foodie Trivia</h4><p class="text-xs t-muted mt-1">5 quick culinary questions for your table.</p></div>
+            <button onclick="window.__openTriviaGame()" class="mt-4 w-full tap-min rounded-xl t-accent-soft text-xs font-bold">Start Trivia</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderCustomerBill() {
+      const bill = getTableBill(state.tableCode);
+      const upiUrl = `upi://pay?pa=${encodeURIComponent(state.settings.upiId || "merchant@upi")}&pn=${encodeURIComponent(state.settings.name)}&am=${bill.total.toFixed(2)}&cu=INR&tn=${encodeURIComponent("Table-" + state.tableCode)}`;
+      const upiSvg = bill.orders.length ? getQrSvg(upiUrl, 4) : "";
+
+      return `
+        <div class="mb-4">
+          <h2 class="font-display text-2xl font-bold">Bill &amp; Pay</h2>
+          <p class="text-xs t-muted">Table ${esc(state.tableCode)} · Live itemized summary</p>
+        </div>
+
+        ${bill.orders.length === 0 ? `
+          <div class="t-surface rounded-3xl p-10 text-center mb-4">
+            <div class="text-4xl mb-2">🧾</div>
+            <p class="font-display font-bold text-base">No open bill</p>
+            <p class="text-xs t-muted mt-1">Place an order to see your live bill, split calculator, and UPI QR.</p>
+          </div>
+        ` : `
+          <div class="t-surface rounded-3xl p-5 mb-4">
+            <div class="space-y-2 border-b t-border pb-3 mb-3 max-h-56 overflow-y-auto text-xs">
+              ${bill.items.map((it) => `<div class="flex justify-between gap-2"><span><strong>${it.qty}×</strong> ${esc(it.name)}</span><span class="font-mono">${money(it.lineTotal)}</span></div>`).join("")}
+            </div>
+            <div class="space-y-1.5 text-xs">
+              <div class="flex justify-between t-muted"><span>Subtotal</span><span class="font-mono">${money(bill.subtotal)}</span></div>
+              <div class="flex justify-between t-muted"><span>GST (${bill.gstPct}%)</span><span class="font-mono">${money(bill.gst)}</span></div>
+              <div class="flex justify-between t-muted"><span>Tip</span><span class="font-mono">${money(bill.tip)}</span></div>
+              <div class="flex justify-between text-base font-bold pt-2 border-t t-border"><span>Grand Total</span><span class="font-mono">${money(bill.total)}</span></div>
+            </div>
+
+            <!-- Bill Split 1-12 Guests -->
+            <div class="mt-4 p-3.5 rounded-2xl t-accent-soft flex items-center justify-between">
+              <div>
+                <div class="text-[10px] font-bold uppercase">Split Bill (${state.billGuests} ${state.billGuests === 1 ? "person" : "guests"})</div>
+                <div class="font-mono text-lg font-bold">${money(bill.total / state.billGuests)}</div>
+              </div>
+              <div class="flex items-center gap-2 bg-white rounded-xl p-1 border t-border">
+                <button onclick="window.__chgGuests(-1)" class="w-8 h-8 rounded-lg font-bold">−</button>
+                <span class="font-mono text-xs font-bold w-5 text-center">${state.billGuests}</span>
+                <button onclick="window.__chgGuests(1)" class="w-8 h-8 rounded-lg font-bold">+</button>
+              </div>
+            </div>
+
+            <!-- Tip Selector -->
+            <div class="mt-4">
+              <div class="text-[11px] font-bold t-muted uppercase mb-2">Add Tip</div>
+              <div class="grid grid-cols-5 gap-1.5">
+                ${[["0", "0%"], ["5", "5%"], ["10", "10%"], ["15", "15%"], ["custom", "₹"]].map(([v, l]) => `
+                  <button onclick="window.__setTip('${v}')" class="py-2 rounded-xl text-xs font-bold border transition ${state.billTipMode === v ? "t-accent border-transparent" : "t-surface t-muted"}">${l}</button>
+                `).join("")}
+              </div>
+              ${state.billTipMode === "custom" ? `<input type="number" min="0" value="${state.billCustomTip}" oninput="window.__setCustomTip(this.value)" placeholder="Custom ₹ tip" class="mt-2 w-full t-input rounded-xl px-3 py-2 text-xs font-mono" />` : ""}
+            </div>
+          </div>
+
+          <!-- UPI QR & Payment -->
+          <div class="t-surface rounded-3xl p-5 mb-4">
+            <h3 class="font-display font-bold text-lg mb-3">Pay via UPI</h3>
+            <div class="flex flex-col sm:flex-row items-center gap-4">
+              <div class="bg-white p-2 rounded-2xl border t-border w-32 flex-shrink-0 qr-svg-wrap">${upiSvg}</div>
+              <div class="flex-1 w-full space-y-2">
+                <div class="text-xs t-muted">UPI ID: <strong class="font-mono t-ink">${esc(state.settings.upiId)}</strong></div>
+                <a href="${esc(upiUrl)}" class="flex items-center justify-center w-full tap-min rounded-xl t-accent text-xs font-bold">Open UPI App (${money(bill.total)})</a>
+                <button onclick="window.__sendCall('Payment Done — Please Verify')" class="w-full tap-min rounded-xl bg-emerald-600 text-white text-xs font-bold">I Have Paid — Notify Staff</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Digital Receipt -->
+          <div class="t-surface rounded-3xl p-5 mb-4">
+            <h3 class="font-display font-bold text-base mb-2">Digital Receipt</h3>
+            <div class="flex gap-2 mb-2.5">
+              <input type="email" value="${esc(state.customerEmail)}" oninput="state.customerEmail=this.value" placeholder="your@email.com" class="flex-1 min-w-0 t-input rounded-xl px-3 py-2 text-xs" />
+              <button onclick="window.__emailReceipt()" class="px-4 py-2 rounded-xl t-accent text-xs font-bold">Email</button>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <button onclick="window.__copyReceipt()" class="py-2.5 rounded-xl t-surface text-xs font-semibold">Copy Receipt</button>
+              <button onclick="window.__printReceipt()" class="py-2.5 rounded-xl t-surface text-xs font-semibold">🖨 Print / PDF</button>
+            </div>
+          </div>
+        `}
+
+        <!-- One-Tap Review -->
+        <div class="t-surface rounded-3xl p-5">
+          <h3 class="font-display font-bold text-lg mb-1">One-Tap Review</h3>
+          <p class="text-xs t-muted mb-3">Rate your experience at ${esc(state.settings.name)}</p>
+          ${state.reviewSubmitted ? `<div class="p-3.5 rounded-2xl bg-emerald-50 text-emerald-800 text-xs font-bold text-center">Thank you for your review! 🙏</div>` : `
+            <div class="flex gap-1.5 mb-3">
+              ${[1, 2, 3, 4, 5].map((n) => `<button onclick="window.__setRevStar(${n})" class="text-3xl ${n <= state.reviewRating ? "text-amber-500" : "text-neutral-300"}">★</button>`).join("")}
+            </div>
+            <div class="flex flex-wrap gap-1.5 mb-3">
+              ${["Tasty Food", "Fast Service", "Great Vibe", "Clean Table"].map((tg) => `
+                <button onclick="window.__toggleRevTag('${tg}')" class="px-3 py-1.5 rounded-full text-xs font-semibold ${state.reviewTags.includes(tg) ? "t-accent-soft" : "t-surface t-muted"}">${tg}</button>
+              `).join("")}
+            </div>
+            <div class="flex gap-2">
+              <input type="text" value="${esc(state.reviewComment)}" oninput="state.reviewComment=this.value" placeholder="Optional comment..." class="flex-1 min-w-0 t-input rounded-xl px-3 py-2 text-xs" />
+              <button onclick="window.__submitReview()" class="px-5 py-2 rounded-xl t-accent text-xs font-bold">Submit</button>
+            </div>
+          `}
+        </div>
+      `;
+    }
+
+    /* =====================================================================
+       15. STAFF CONSOLE (?portal=staff) — PIN or Owner Auth ONLY
+       ===================================================================== */
+    function renderStaffPortal() {
+      const authed = isOwner() || Boolean(state.staffSession);
+      if (!authed) {
+        const hasStaff = state.staff.some((s) => s.active !== false && ["waiter", "manager"].includes(s.role));
+        return `
+          <div class="min-h-screen flex items-center justify-center p-4 t-bg">
+            <div class="t-surface rounded-3xl p-6 w-full max-w-xs space-y-4 text-center shadow-xl">
+              <div class="text-4xl">🧑‍💼</div>
+              <div>
+                <h1 class="font-display font-bold text-xl">${esc(state.settings.name)}</h1>
+                <p class="text-xs t-muted mt-0.5">Staff Console Login</p>
+              </div>
+              ${hasStaff ? `
+                <form onsubmit="window.__staffPinLogin(event)" class="space-y-3">
+                  <input type="password" inputmode="numeric" name="pin" maxlength="6" placeholder="4-Digit Staff PIN" class="w-full t-input rounded-2xl px-4 py-3 text-center font-mono text-lg tracking-widest" required />
+                  ${state.pinError ? `<p class="text-xs text-red-600 font-semibold">${esc(state.pinError)}</p>` : ""}
+                  <button type="submit" class="w-full tap-min rounded-2xl t-accent font-bold text-sm">Sign In to Staff Console</button>
+                </form>
+              ` : `
+                <div class="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-2 text-left">
+                  <div class="font-bold">No Staff PINs Configured Yet</div>
+                  <p>Ask the Owner to sign in to Admin and add Waiter/Manager staff accounts with 4-digit PINs.</p>
+                  <button onclick="window.__switchPortal('admin')" class="w-full tap-min rounded-xl bg-amber-600 text-white font-bold">Open Owner Admin →</button>
+                </div>
+              `}
+            </div>
+          </div>
+        `;
+      }
+
+      const openCalls = state.calls.filter((c) => c.status === "open");
+      const pendingOrders = state.orders.filter((o) => o.status === "pending_staff");
+      const readyOrders = state.orders.filter((o) => o.status === "ready");
+      const who = isOwner() ? "Owner" : `${state.staffSession.name} (${state.staffSession.role})`;
+
+      return `
+        <header class="sticky top-0 z-40 t-hero px-4 py-3 space-y-2">
+          <div class="max-w-5xl mx-auto flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="font-display font-bold text-base truncate">${esc(state.settings.name)} · Staff</div>
+              <div class="text-[11px] opacity-80 truncate">${esc(who)} · ${openCalls.length} calls · ${pendingOrders.length} new orders</div>
+            </div>
+            <button onclick="window.__staffLogout()" class="px-3 py-1.5 rounded-xl bg-white/15 text-xs font-bold flex-shrink-0">Logout</button>
+          </div>
+          <div class="max-w-5xl mx-auto">${renderSoundControls(false)}</div>
+        </header>
+
+        <main class="max-w-5xl w-full mx-auto px-4 py-5 space-y-6">
+          <!-- Service & Clean Table Calls -->
+          <section>
+            <h2 class="font-display font-bold text-lg mb-2">🔔 Service &amp; Clean Table Calls (${openCalls.length})</h2>
+            ${openCalls.length === 0 ? `<div class="t-surface rounded-2xl p-5 text-xs t-muted text-center">No active table calls right now.</div>` : `
+              <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                ${openCalls.map((c) => `
+                  <div data-urgency-wrap class="t-surface rounded-2xl p-4 border-2 t-accent-border flex items-center justify-between gap-3 transition-colors">
+                    <div>
+                      <div class="font-display font-bold text-base">Table ${esc(c.tableId)}</div>
+                      <div class="text-xs font-semibold t-ink">${esc(c.type)}</div>
+                      <div class="font-mono text-xs t-muted mt-0.5">Waiting: <strong data-timer-start="${c.createdAtMs}" data-timer-urgency="call">${formatElapsed(c.createdAtMs)}</strong></div>
+                    </div>
+                    <button onclick="window.__resolveCall('${esc(c.id)}')" class="px-4 tap-min rounded-xl t-accent text-xs font-bold flex-shrink-0">Done</button>
+                  </div>
+                `).join("")}
+              </div>
+            `}
+          </section>
+
+          <!-- New Orders (Approve to Kitchen) -->
+          <section>
+            <h2 class="font-display font-bold text-lg mb-2">New Orders to Approve (${pendingOrders.length})</h2>
+            ${pendingOrders.length === 0 ? `<div class="t-surface rounded-2xl p-5 text-xs t-muted text-center">No orders waiting for approval.</div>` : `
+              <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                ${pendingOrders.map((o) => `
+                  <div class="t-surface rounded-2xl p-4 border-l-4 t-accent-border flex flex-col justify-between gap-3">
+                    <div>
+                      <div class="flex justify-between items-center font-mono font-bold text-sm mb-2">
+                        <span>Table ${esc(o.tableId)} · #${esc(o.orderNumber || o.id.slice(-4))}</span>
+                        <span class="t-accent-fg" data-timer-start="${o.createdAtMs}">${formatElapsed(o.createdAtMs)}</span>
+                      </div>
+                      <div class="space-y-1 text-xs">
+                        ${(o.items || []).map((i) => `<div><strong>${i.qty}×</strong> ${esc(i.name)} ${i.spiceLevel ? `<span class="t-muted">(${esc(i.spiceLevel)})</span>` : ""} ${i.note ? `<div class="text-[11px] t-accent-fg font-semibold">Note: ${esc(i.note)}</div>` : ""}</div>`).join("")}
+                      </div>
+                    </div>
+                    <div class="flex gap-2">
+                      <button onclick="window.__sendOrderToKitchen('${esc(o.id)}')" class="flex-1 tap-min rounded-xl t-accent text-xs font-bold">Send to Kitchen →</button>
+                      <button onclick="window.__updateOrderStatus('${esc(o.id)}','cancelled')" class="px-3 tap-min rounded-xl bg-black/5 text-xs font-bold t-muted">Cancel</button>
+                    </div>
+                  </div>
+                `).join("")}
+              </div>
+            `}
+          </section>
+
+          <!-- Ready to Serve -->
+          ${readyOrders.length ? `
+            <section>
+              <h2 class="font-display font-bold text-lg mb-2 text-emerald-700">Ready to Serve (${readyOrders.length})</h2>
+              <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                ${readyOrders.map((o) => `
+                  <div class="t-surface rounded-2xl p-4 border-l-4 border-emerald-600 flex items-center justify-between gap-2">
+                    <div>
+                      <div class="font-display font-bold text-base">Table ${esc(o.tableId)}</div>
+                      <div class="text-xs t-muted">${(o.items || []).length} items · <span class="font-mono" data-timer-start="${o.createdAtMs}">${formatElapsed(o.createdAtMs)}</span></div>
+                    </div>
+                    <button onclick="window.__updateOrderStatus('${esc(o.id)}','served')" class="px-4 tap-min rounded-xl bg-emerald-600 text-white text-xs font-bold">Mark Served</button>
+                  </div>
+                `).join("")}
+              </div>
+            </section>
+          ` : ""}
+
+          <!-- Table Overview Grid -->
+          <section>
+            <h2 class="font-display font-bold text-lg mb-2">Tables &amp; Billing Overview</h2>
+            <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+              ${state.tables.map((t) => {
+                const bill = getTableBill(t.code);
+                const active = bill.orders.length > 0;
+                const call = state.calls.some((c) => c.tableId === t.code && c.status === "open");
+                return `
+                  <div class="t-surface rounded-2xl p-3.5 ${call ? "border-2 border-amber-500" : ""}">
+                    <div class="flex justify-between items-center mb-1">
+                      <span class="font-display font-bold text-lg">${esc(t.code)}</span>
+                      <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${active ? "t-accent-soft" : "bg-black/5 t-muted"}">${active ? "Occupied" : "Free"}</span>
+                    </div>
+                    <div class="font-mono font-bold text-sm mb-2">${active ? money(bill.total) : "—"}</div>
+                    ${active ? `<button onclick="window.__markTablePaid('${esc(t.code)}')" class="w-full py-2 rounded-xl bg-emerald-600 text-white text-[11px] font-bold">Mark Paid</button>` : ""}
+                  </div>
+                `;
+              }).join("")}
+            </div>
+          </section>
+        </main>
+      `;
+    }
+
+    /* =====================================================================
+       16. KITCHEN DISPLAY SYSTEM (?portal=chef) — High-Contrast Dark Mode
+       ===================================================================== */
+    function renderChefPortal() {
+      const authed = isOwner() || Boolean(state.chefSession);
+      if (!authed) {
+        const hasChef = state.staff.some((s) => s.active !== false && ["chef", "manager"].includes(s.role));
+        return `
+          <div class="min-h-screen flex items-center justify-center p-4 bg-[#0F1115] text-white">
+            <div class="bg-[#181C23] border border-white/10 rounded-3xl p-6 w-full max-w-xs space-y-4 text-center shadow-2xl">
+              <div class="text-4xl">👨‍🍳</div>
+              <div>
+                <h1 class="font-display font-bold text-xl">${esc(state.settings.name)}</h1>
+                <p class="text-xs text-slate-400 mt-0.5">Kitchen Display (KDS) Login</p>
+              </div>
+              ${hasChef ? `
+                <form onsubmit="window.__chefPinLogin(event)" class="space-y-3">
+                  <input type="password" inputmode="numeric" name="pin" maxlength="6" placeholder="4-Digit Chef PIN" class="w-full bg-black/40 border border-white/15 rounded-2xl px-4 py-3 text-center font-mono text-lg text-white tracking-widest outline-none" required />
+                  ${state.pinError ? `<p class="text-xs text-red-400 font-semibold">${esc(state.pinError)}</p>` : ""}
+                  <button type="submit" class="w-full tap-min rounded-2xl bg-amber-400 text-[#0F1115] font-bold text-sm">Open Kitchen KDS</button>
+                </form>
+              ` : `
+                <div class="p-3.5 rounded-2xl bg-amber-500/15 border border-amber-400/30 text-xs text-amber-200 space-y-2 text-left">
+                  <div class="font-bold">No Chef PINs Configured Yet</div>
+                  <p>Ask the Owner to sign in to Admin and add Chef/Manager staff accounts with 4-digit PINs.</p>
+                  <button onclick="window.__switchPortal('admin')" class="w-full tap-min rounded-xl bg-amber-400 text-[#0F1115] font-bold">Open Owner Admin →</button>
+                </div>
+              `}
+            </div>
+          </div>
+        `;
+      }
+
+      const colNew = state.orders.filter((o) => o.status === "sent_kitchen").sort((a, b) => (a.sentToKitchenAtMs || a.createdAtMs) - (b.sentToKitchenAtMs || b.createdAtMs));
+      const colPrep = state.orders.filter((o) => o.status === "preparing").sort((a, b) => (a.sentToKitchenAtMs || a.createdAtMs) - (b.sentToKitchenAtMs || b.createdAtMs));
+      const colReady = state.orders.filter((o) => o.status === "ready").sort((a, b) => (a.sentToKitchenAtMs || a.createdAtMs) - (b.sentToKitchenAtMs || b.createdAtMs));
+
+      const renderKdsCol = (title, list, nextStatus, nextLabel, undoStatus, isReady = false) => `
+        <div class="space-y-3">
+          <div class="flex items-center justify-between px-1">
+            <h2 class="font-display font-bold text-base text-white">${title}</h2>
+            <span class="px-2.5 py-0.5 rounded-full bg-white/10 font-mono text-xs font-bold text-slate-200">${list.length}</span>
+          </div>
+          ${list.length === 0 ? `<div class="bg-[#181C23] border border-white/10 rounded-2xl p-6 text-center text-xs text-slate-500">Empty</div>` : list.map((o) => {
+            const startMs = o.sentToKitchenAtMs || o.createdAtMs;
+            const mins = Math.max(0, (Date.now() - startMs) / 60000);
+            const hdrCls = isReady ? "bg-emerald-700" : mins >= 18 ? "bg-red-700" : mins >= 10 ? "bg-amber-600" : "bg-emerald-800";
+            return `
+              <div data-kds-card class="bg-[#181C23] border border-white/15 rounded-2xl overflow-hidden flex flex-col ${!isReady && mins >= 18 ? "pulse-urgent" : ""}">
+                <div data-kds-hdr class="${hdrCls} px-4 py-2.5 flex justify-between items-center text-white">
+                  <div class="font-display font-bold text-lg">TABLE ${esc(o.tableId)}</div>
+                  <div class="font-mono font-bold text-base" data-timer-start="${startMs}" data-timer-urgency="kds" data-kds-ready="${isReady ? "1" : "0"}">${formatElapsed(startMs)}</div>
+                </div>
+                <div class="p-3.5 space-y-2 flex-1">
+                  ${(o.items || []).map((i) => `
+                    <div class="p-2.5 rounded-xl bg-white/5">
+                      <div class="font-bold text-sm text-white"><span class="font-mono text-amber-300">${i.qty}×</span> ${esc(i.name)}</div>
+                      ${i.spiceLevel ? `<div class="text-[11px] text-amber-200/80">Spice: ${esc(i.spiceLevel)}</div>` : ""}
+                      ${(i.addons || []).length ? `<div class="text-[11px] text-slate-300">+ ${i.addons.map(esc).join(", ")}</div>` : ""}
+                      ${i.note ? `<div class="mt-1 px-2 py-0.5 rounded bg-amber-500/25 text-amber-200 text-[11px] font-bold">Note: ${esc(i.note)}</div>` : ""}
+                    </div>
+                  `).join("")}
+                </div>
+                <div class="p-3 border-t border-white/10 flex gap-2">
+                  ${nextStatus ? `<button onclick="window.__updateOrderStatus('${esc(o.id)}','${nextStatus}')" class="flex-1 tap-min rounded-xl ${nextStatus === "preparing" ? "bg-amber-400 text-[#0F1115]" : "bg-emerald-500 text-white"} font-bold text-xs">${nextLabel}</button>` : ""}
+                  ${undoStatus ? `<button onclick="window.__updateOrderStatus('${esc(o.id)}','${undoStatus}')" class="px-3.5 tap-min rounded-xl bg-white/10 text-slate-200 font-bold text-xs">Undo</button>` : ""}
+                </div>
+              </div>
+            `;
+          }).join("")}
+        </div>
+      `;
+
+      return `
+        <div class="min-h-screen bg-[#0F1115] text-slate-100 flex flex-col">
+          <header class="sticky top-0 z-40 bg-[#14171D] border-b border-white/10 px-4 py-3 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse flex-shrink-0"></span>
+                <h1 class="font-display font-bold text-lg truncate">Kitchen KDS</h1>
+                <span id="kds-live-clock" class="font-mono text-xs text-slate-400 hidden sm:inline">${new Date().toLocaleTimeString()}</span>
+              </div>
+              <div class="flex items-center gap-1.5 flex-shrink-0">
+                <button onclick="window.__open86Modal()" class="px-2.5 py-1.5 rounded-xl bg-white/10 text-[11px] font-bold">86 / Sold Out</button>
+                <button onclick="window.__chefLogout()" class="px-2.5 py-1.5 rounded-xl bg-white/10 text-[11px] font-bold">Logout</button>
+              </div>
+            </div>
+            ${renderSoundControls(true)}
+            <!-- Mobile Column Switcher -->
+            <div class="grid grid-cols-3 gap-1.5 md:hidden pt-1">
+              ${[
+                ["sent_kitchen", `New (${colNew.length})`],
+                ["preparing", `Prep (${colPrep.length})`],
+                ["ready", `Ready (${colReady.length})`]
+              ].map(([id, l]) => `
+                <button onclick="window.__setKdsMobileCol('${id}')" class="py-2 rounded-xl text-xs font-bold ${state.kdsMobileCol === id ? "bg-amber-400 text-[#0F1115]" : "bg-white/10 text-slate-300"}">${l}</button>
+              `).join("")}
+            </div>
+          </header>
+
+          <main class="flex-1 p-4">
+            <div class="hidden md:grid md:grid-cols-3 gap-4">
+              ${renderKdsCol("New Orders", colNew, "preparing", "Start Cooking", null, false)}
+              ${renderKdsCol("Preparing", colPrep, "ready", "Mark Ready ✓", "sent_kitchen", false)}
+              ${renderKdsCol("Ready for Pickup", colReady, null, null, "preparing", true)}
+            </div>
+            <div class="md:hidden">
+              ${state.kdsMobileCol === "sent_kitchen" ? renderKdsCol("New Orders", colNew, "preparing", "Start Cooking", null, false) : ""}
+              ${state.kdsMobileCol === "preparing" ? renderKdsCol("Preparing", colPrep, "ready", "Mark Ready ✓", "sent_kitchen", false) : ""}
+              ${state.kdsMobileCol === "ready" ? renderKdsCol("Ready for Pickup", colReady, null, null, "preparing", true) : ""}
+            </div>
+          </main>
+        </div>
+      `;
+    }
+
+    /* =====================================================================
+       17. OWNER ADMIN PORTAL (?portal=admin) — STRICT GOOGLE AUTH ONLY
+       ===================================================================== */
+    function renderAdminPortal() {
+      // STRICT: ZERO Sandbox, ZERO Preview Mode, ZERO bypass button!
+      if (!state.authReady) {
+        return `<div class="min-h-screen flex items-center justify-center t-bg"><div class="text-sm font-semibold t-muted">Checking authentication...</div></div>`;
+      }
+
+      if (!state.user) {
+        return `
+          <div class="min-h-screen flex items-center justify-center p-4 t-bg">
+            <div class="t-surface rounded-3xl p-6 w-full max-w-sm space-y-4 text-center shadow-xl">
+              <div class="text-4xl">🔐</div>
+              <div>
+                <h1 class="font-display font-bold text-2xl">${esc(state.settings.name)}</h1>
+                <p class="text-xs t-muted mt-1">Owner Admin Portal · Authorized Google Sign-In Required</p>
+              </div>
+
+              ${isLocalFileProtocol ? `
+                <div class="p-3.5 rounded-2xl bg-amber-50 border border-amber-300 text-left text-xs text-amber-950 space-y-1">
+                  <div class="font-bold">⚠️ Local File Viewer Detected (${esc(window.location.protocol)})</div>
+                  <p>Google Sign-In cannot run from a local file viewer (<code>content://</code> or <code>file://</code>). Host this <strong>index.html</strong> on Firebase Hosting, Netlify, Vercel, or GitHub Pages, and add that domain under <strong>Firebase Console → Authentication → Settings → Authorized domains</strong>.</p>
+                </div>
+              ` : ""}
+
+              <div class="space-y-2.5">
+                <button onclick="window.__adminLoginPopup()" class="w-full tap-min rounded-2xl t-accent font-bold text-sm shadow-md">Sign in with Google</button>
+                <button onclick="window.__adminLoginRedirect()" class="w-full tap-min rounded-2xl t-surface font-bold text-xs t-ink">Sign in via Redirect (Mobile)</button>
+              </div>
+
+              ${state.adminAuthError ? `
+                <div class="p-3.5 rounded-2xl bg-red-50 border border-red-200 text-left text-xs text-red-900">
+                  <div class="font-bold mb-1">Authentication Notice</div>
+                  <p>${esc(state.adminAuthError)}</p>
+                </div>
+              ` : ""}
+            </div>
+          </div>
+        `;
+      }
+
+      if (!isOwner()) {
+        return `
+          <div class="min-h-screen flex items-center justify-center p-4 t-bg">
+            <div class="t-surface rounded-3xl p-6 w-full max-w-sm space-y-4 text-center shadow-xl border-red-200">
+              <div class="text-4xl">⛔</div>
+              <h1 class="font-display font-bold text-xl text-red-700">Access Denied</h1>
+              <p class="text-xs t-muted">This Google account is not authorized as Owner.</p>
+              <div class="p-3 rounded-2xl bg-black/5 text-left text-[11px] font-mono break-all">
+                <div class="text-neutral-500">Signed in UID:</div>
+                <div class="font-bold mt-0.5">${esc(state.user.uid)}</div>
+              </div>
+              <button onclick="window.__adminSignOut()" class="w-full tap-min rounded-2xl bg-neutral-900 text-white font-bold text-sm">Sign Out</button>
+            </div>
+          </div>
+        `;
+      }
+
+      // Authenticated Owner Admin Workspace
+      const todayMs = new Date().setHours(0, 0, 0, 0);
+      const todayOrders = state.orders.filter((o) => o.createdAtMs >= todayMs);
+      const paidRev = state.orders.filter((o) => o.paymentStatus === "paid").reduce((s, o) => s + Number(o.total || 0), 0);
+      const openCallsCount = state.calls.filter((c) => c.status === "open").length;
+      const avgRating = state.reviews.length ? (state.reviews.reduce((s, r) => s + Number(r.rating || 0), 0) / state.reviews.length).toFixed(1) : "—";
+
+      return `
+        <header class="sticky top-0 z-40 t-surface border-b t-border">
+          <div class="max-w-6xl mx-auto px-4 pt-3 pb-2 flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="font-display font-bold text-lg leading-tight truncate">${esc(state.settings.name)}</div>
+              <div class="text-[11px] t-muted font-semibold">Owner Admin</div>
+            </div>
+            <span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 flex-shrink-0">● Verified Owner</span>
+          </div>
+          <div class="max-w-6xl mx-auto px-4 pb-2.5 grid grid-cols-4 gap-1.5">
+            <button onclick="window.__switchPortal('staff')" class="py-2 rounded-xl bg-black/5 text-xs font-bold">Staff</button>
+            <button onclick="window.__switchPortal('chef')" class="py-2 rounded-xl bg-black/5 text-xs font-bold">KDS</button>
+            <button onclick="window.__switchPortal('customer')" class="py-2 rounded-xl t-accent-soft text-xs font-bold">Customer</button>
+            <button onclick="window.__adminSignOut()" class="py-2 rounded-xl bg-black/5 text-xs font-bold">Sign Out</button>
+          </div>
+        </header>
+
+        <div class="max-w-6xl w-full mx-auto px-4 py-5">
+          <div class="flex gap-1.5 overflow-x-auto no-scrollbar pb-3 mb-4 border-b t-border">
+            ${[
+              ["overview", "Overview & Settings"],
+              ["menu", "Menu & Dishes"],
+              ["staff", "Staff"],
+              ["tables", "Tables & QRs"],
+              ["orders", "Orders & Reports"]
+            ].map(([id, label]) => `
+              <button onclick="window.__setAdminTab('${id}')" class="px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition ${state.adminTab === id ? "t-accent" : "t-surface t-muted"}">${label}</button>
+            `).join("")}
+          </div>
+
+          ${state.adminTab === "overview" ? renderAdminOverview(todayOrders.length, paidRev, openCallsCount, avgRating) : ""}
+          ${state.adminTab === "menu" ? renderAdminMenu() : ""}
+          ${state.adminTab === "staff" ? renderAdminStaff() : ""}
+          ${state.adminTab === "tables" ? renderAdminTables() : ""}
+          ${state.adminTab === "orders" ? renderAdminOrders() : ""}
+        </div>
+      `;
+    }
+
+    function renderAdminOverview(todayCount, paidRev, openCallsCount, avgRating) {
+      const s = state.settings;
+      return `
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
+          <div class="t-surface rounded-2xl p-4"><div class="text-[11px] font-bold t-muted uppercase">Today's Orders</div><div class="font-mono text-2xl font-bold mt-1">${todayCount}</div></div>
+          <div class="t-surface rounded-2xl p-4"><div class="text-[11px] font-bold t-muted uppercase">Paid Revenue</div><div class="font-mono text-2xl font-bold mt-1">${money(paidRev)}</div></div>
+          <div class="t-surface rounded-2xl p-4"><div class="text-[11px] font-bold t-muted uppercase">Open Calls</div><div class="font-mono text-2xl font-bold mt-1 ${openCallsCount ? "t-accent-fg" : ""}">${openCallsCount}</div></div>
+          <div class="t-surface rounded-2xl p-4"><div class="text-[11px] font-bold t-muted uppercase">Avg Rating</div><div class="font-mono text-2xl font-bold mt-1 text-amber-500">★ ${avgRating}</div></div>
+        </div>
+
+        <!-- Portal URLs -->
+        <div class="t-surface rounded-3xl p-5 mb-5 space-y-2.5">
+          <h3 class="font-display font-bold text-lg">Portal Links</h3>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+            ${[
+              ["Customer QR Menu", getPortalUrl("customer")],
+              ["Staff Console", getPortalUrl("staff")],
+              ["Chef Kitchen KDS", getPortalUrl("chef")],
+              ["Owner Admin", getPortalUrl("admin")]
+            ].map(([label, url]) => `
+              <div class="p-3 rounded-2xl t-bg border t-border flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="font-bold">${label}</div>
+                  <div class="font-mono text-[10px] t-muted truncate mt-0.5">${esc(url)}</div>
+                </div>
+                <button onclick="window.__copyAny('${esc(url)}','${esc(label)} copied!')" class="px-3 py-1.5 rounded-xl t-accent-soft font-bold flex-shrink-0">Copy</button>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+
+        <!-- Branding & Settings Form (6-Theme Swatches + Atomic Merge) -->
+        <form onsubmit="window.__saveSettings(event)" class="t-surface rounded-3xl p-5 mb-5 space-y-5">
+          <h3 class="font-display font-bold text-xl">Restaurant Branding &amp; Settings</h3>
+
+          <div>
+            <div class="text-xs font-bold t-muted uppercase mb-2">Accent Palette (Live Instant Preview)</div>
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+              ${PALETTES.map((p) => {
+                const active = (s.palette || "saffron") === p.id;
+                return `
+                  <button type="button" onclick="window.__previewPalette('${p.id}')" class="p-3 rounded-2xl border-2 text-left transition flex items-center gap-2.5 ${active ? "t-accent-border bg-black/[0.02]" : "t-border bg-white"}">
+                    <span class="w-7 h-7 rounded-full flex-shrink-0 shadow-sm" style="background:${p.accent}"></span>
+                    <div class="min-w-0">
+                      <div class="text-xs font-bold truncate">${p.name}</div>
+                      <div class="text-[10px] t-muted">${active ? "Selected" : "Preview"}</div>
+                    </div>
+                  </button>
+                `;
+              }).join("")}
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
+            <label><span class="font-bold t-muted">Restaurant Name</span><input name="name" value="${esc(s.name)}" class="mt-1 w-full t-input rounded-xl px-3 py-2.5" required /></label>
+            <label><span class="font-bold t-muted">Tagline</span><input name="tagline" value="${esc(s.tagline)}" class="mt-1 w-full t-input rounded-xl px-3 py-2.5" /></label>
+            <label><span class="font-bold t-muted">GST %</span><input name="gstPercent" type="number" step="0.5" value="${esc(s.gstPercent)}" class="mt-1 w-full t-input rounded-xl px-3 py-2.5 font-mono" /></label>
+            <label><span class="font-bold t-muted">Order Flow</span>
+              <select name="orderFlow" class="mt-1 w-full t-input rounded-xl px-3 py-2.5">
+                <option value="staff_approve" ${s.orderFlow !== "direct_kitchen" ? "selected" : ""}>Staff Approve → Kitchen</option>
+                <option value="direct_kitchen" ${s.orderFlow === "direct_kitchen" ? "selected" : ""}>Direct to Kitchen KDS</option>
+              </select>
+            </label>
+            <label><span class="font-bold t-muted">WiFi Name (SSID)</span><input name="wifiSsid" value="${esc(s.wifiSsid)}" class="mt-1 w-full t-input rounded-xl px-3 py-2.5" /></label>
+            <label><span class="font-bold t-muted">WiFi Password</span><input name="wifiPass" value="${esc(s.wifiPass)}" class="mt-1 w-full t-input rounded-xl px-3 py-2.5 font-mono" /></label>
+            <label><span class="font-bold t-muted">UPI ID</span><input name="upiId" value="${esc(s.upiId)}" class="mt-1 w-full t-input rounded-xl px-3 py-2.5 font-mono" /></label>
+            <label><span class="font-bold t-muted">QR Base URL</span><input name="qrBaseUrl" value="${esc(s.qrBaseUrl || "")}" placeholder="${esc(getBaseUrl())}" class="mt-1 w-full t-input rounded-xl px-3 py-2.5 font-mono text-[11px]" /></label>
+            <label><span class="font-bold t-muted">Contact Email</span><input name="contactEmail" value="${esc(s.contactEmail || "")}" class="mt-1 w-full t-input rounded-xl px-3 py-2.5" /></label>
+            <label><span class="font-bold t-muted">Receipt Footer</span><input name="receiptFooter" value="${esc(s.receiptFooter || "")}" class="mt-1 w-full t-input rounded-xl px-3 py-2.5" /></label>
+          </div>
+          <button type="submit" class="w-full sm:w-auto px-8 tap-min rounded-2xl t-accent font-bold text-sm shadow-md">Save Settings</button>
+        </form>
+
+        <!-- Copyable Firestore Security Rules -->
+        <div class="t-surface rounded-3xl p-5 mb-5">
+          <div class="flex items-center justify-between gap-2 mb-2">
+            <h3 class="font-display font-bold text-lg">Firestore Security Rules</h3>
+            <button onclick="window.__copyRules()" class="px-3.5 py-1.5 rounded-xl t-accent-soft text-xs font-bold">Copy Rules</button>
+          </div>
+          <p class="text-xs t-muted mb-3">Paste these rules in <strong>Firebase Console → Firestore Database → Rules</strong> so only your Owner UID can modify settings, menu, tables, and staff.</p>
+          <pre class="bg-[#0F1115] text-emerald-300 rounded-2xl p-4 text-[11px] font-mono overflow-x-auto leading-relaxed">${esc(FIRESTORE_RULES_TEXT)}</pre>
+        </div>
+
+        <!-- Customer Reviews -->
+        <div class="t-surface rounded-3xl p-5">
+          <h3 class="font-display font-bold text-lg mb-3">Customer Reviews (${state.reviews.length})</h3>
+          ${state.reviews.length === 0 ? `<p class="text-xs t-muted">No reviews yet.</p>` : `
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+              ${state.reviews.map((r) => `
+                <div class="p-3.5 rounded-2xl t-bg border t-border">
+                  <div class="flex justify-between text-xs font-bold mb-1"><span>Table ${esc(r.tableId || r.tableCode)}</span><span class="text-amber-500">${"★".repeat(r.rating || 5)}</span></div>
+                  <p class="text-xs t-muted">${esc(r.comment || (r.tags || []).join(", "))}</p>
+                </div>
+              `).join("")}
+            </div>
+          `}
+        </div>
+      `;
+    }
+
+    function renderAdminMenu() {
+      return `
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <h2 class="font-display font-bold text-xl">Menu Dishes (${state.menu.length})</h2>
+          <div class="flex gap-2">
+            ${state.menu.length === 0 ? `<button onclick="window.__seedStarterMenu()" class="px-3.5 py-2 rounded-xl t-accent-soft text-xs font-bold">Seed Starter Menu</button>` : ""}
+            <button onclick="window.__openDishEditor()" class="px-4 py-2 rounded-xl t-accent text-xs font-bold">+ Add Dish</button>
+          </div>
+        </div>
+        ${state.menu.length === 0 ? `
+          <div class="t-surface rounded-3xl p-8 text-center text-xs t-muted">
+            Your Firestore menu is empty right now. Tap <strong>Seed Starter Menu</strong> to populate 8 authentic dishes in 1 click, or tap <strong>+ Add Dish</strong>.
+          </div>
+        ` : `
+          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            ${state.menu.map((d) => `
+              <div class="t-surface rounded-2xl p-3 flex gap-3 items-center">
+                <div class="w-16 h-16 rounded-xl overflow-hidden flex-shrink-0">${dishImgTag(d)}</div>
+                <div class="flex-1 min-w-0">
+                  <div class="flex items-center gap-1.5"><span class="diet-dot ${d.veg ? "" : "nonveg"}"></span><div class="font-bold text-sm truncate">${esc(d.name)}</div></div>
+                  <div class="text-xs font-mono t-muted">${money(d.price)} · ${d.available === false ? "Sold Out" : "Available"}</div>
+                  <div class="flex gap-3 mt-1.5 text-[11px] font-bold">
+                    <button onclick="window.__openDishEditor('${esc(d.id)}')" class="t-accent-fg">Edit</button>
+                    <button onclick="window.__toggleDishAvail('${esc(d.id)}')" class="text-emerald-700">${d.available === false ? "Enable" : "86 / Sold Out"}</button>
+                    <button onclick="window.__delConfirm('menu','${esc(d.id)}')" class="text-red-600">${state.pendingDeleteKey === `menu:${d.id}` ? "Sure?" : "Del"}</button>
+                  </div>
+                </div>
+              </div>
+            `).join("")}
+          </div>
+        `}
+      `;
+    }
+
+    function renderAdminStaff() {
+      return `
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <h2 class="font-display font-bold text-xl">Staff &amp; 4-Digit PINs (${state.staff.length})</h2>
+          <button onclick="window.__openStaffEditor()" class="px-4 py-2 rounded-xl t-accent text-xs font-bold">+ Add Staff</button>
+        </div>
+        ${state.staff.length === 0 ? `
+          <div class="t-surface rounded-3xl p-8 text-center text-xs t-muted">No staff added yet. Add Waiter, Chef, or Manager accounts with their own 4-digit PINs.</div>
+        ` : `
+          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            ${state.staff.map((st) => `
+              <div class="t-surface rounded-2xl p-4 space-y-2">
+                <div class="flex items-start justify-between">
+                  <div>
+                    <div class="font-bold text-sm">${esc(st.name)}</div>
+                    <div class="text-xs t-muted uppercase font-semibold">${esc(st.role)} · ${esc(st.phone || "No phone")}</div>
+                    <div class="text-xs font-mono mt-1">PIN: <strong>${esc(st.pin)}</strong></div>
+                  </div>
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${st.active === false ? "bg-red-100 text-red-700" : "bg-emerald-100 text-emerald-700"}">${st.active === false ? "Inactive" : "Active"}</span>
+                </div>
+                <div class="flex gap-2 pt-2 border-t t-border text-[11px] font-bold">
+                  <button onclick="window.__openStaffEditor('${esc(st.id)}')" class="t-accent-fg">Edit</button>
+                  <button onclick="window.__toggleStaffActive('${esc(st.id)}')" class="text-neutral-700">${st.active === false ? "Activate" : "Disable"}</button>
+                  <button onclick="window.__delConfirm('staff','${esc(st.id)}')" class="text-red-600 ml-auto">${state.pendingDeleteKey === `staff:${st.id}` ? "Sure?" : "Remove"}</button>
+                </div>
+              </div>
+            `).join("")}
+          </div>
+        `}
+      `;
+    }
+
+    function renderAdminTables() {
+      const base = getBaseUrl();
+      return `
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <h2 class="font-display font-bold text-xl">Tables &amp; QR Codes (${state.tables.length})</h2>
+          <div class="flex gap-2">
+            <button onclick="window.__printAllQrs()" class="px-3.5 py-2 rounded-xl t-surface text-xs font-bold">🖨 Print All QRs</button>
+            <button onclick="window.__openAddTableModal()" class="px-4 py-2 rounded-xl t-accent text-xs font-bold">+ Add Table</button>
+          </div>
+        </div>
+        <div class="qr-grid">
+          ${state.tables.map((t) => {
+            const url = `${base}?table=${encodeURIComponent(t.code)}`;
+            const svg = getQrSvg(url, 4);
+            return `
+              <div class="t-surface rounded-2xl p-3 flex flex-col items-center text-center">
+                <div class="w-full flex items-center justify-between mb-1">
+                  <span class="font-display font-bold text-base">${esc(t.code)}</span>
+                  <span class="text-[10px] t-muted font-semibold">${t.seats || 4} seats</span>
+                </div>
+                <div class="text-[11px] t-muted mb-2 self-start">${esc(t.zone || "Main Hall")}</div>
+                <div class="bg-white p-1.5 rounded-xl border t-border w-full max-w-[140px] mb-2.5 qr-svg-wrap">${svg}</div>
+                <div class="grid grid-cols-3 gap-1 w-full text-[11px] font-bold">
+                  <button onclick="window.__dlQr('${esc(url)}','table-${esc(t.code)}.png')" class="py-1.5 rounded-lg t-accent-soft">PNG</button>
+                  <a href="${esc(url)}" target="_blank" class="py-1.5 rounded-lg bg-black/5 t-ink flex items-center justify-center">Test</a>
+                  <button onclick="window.__delConfirm('tables','${esc(t.id)}')" class="py-1.5 rounded-lg bg-red-50 text-red-700">${state.pendingDeleteKey === `tables:${t.id}` ? "Sure?" : "Del"}</button>
+                </div>
+              </div>
+            `;
+          }).join("")}
+        </div>
+      `;
+    }
+
+    function renderAdminOrders() {
+      const list = state.orders.filter((o) => state.ordersFilter === "all" ? true : state.ordersFilter === "paid" ? o.paymentStatus === "paid" : o.paymentStatus !== "paid");
+      return `
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <h2 class="font-display font-bold text-xl">Orders &amp; Reports (${list.length})</h2>
+          <div class="flex gap-2">
+            <select onchange="state.ordersFilter=this.value; render();" class="t-input rounded-xl px-3 py-2 text-xs font-bold">
+              <option value="all" ${state.ordersFilter === "all" ? "selected" : ""}>All</option>
+              <option value="unpaid" ${state.ordersFilter === "unpaid" ? "selected" : ""}>Unpaid</option>
+              <option value="paid" ${state.ordersFilter === "paid" ? "selected" : ""}>Paid</option>
+            </select>
+            <button onclick="window.__exportCsv()" class="px-3.5 py-2 rounded-xl t-accent-soft text-xs font-bold">Export CSV</button>
+          </div>
+        </div>
+        <div class="t-surface rounded-2xl overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead class="border-b t-border t-muted uppercase">
+              <tr><th class="p-3">Table</th><th class="p-3">Total</th><th class="p-3">Status</th><th class="p-3">Payment</th><th class="p-3">Action</th></tr>
+            </thead>
+            <tbody class="divide-y t-border">
+              ${list.map((o) => `
+                <tr>
+                  <td class="p-3 font-bold">${esc(o.tableId)}<div class="text-[10px] font-mono t-muted">${new Date(o.createdAtMs).toLocaleTimeString()}</div></td>
+                  <td class="p-3 font-mono">${money(o.total)}</td>
+                  <td class="p-3">
+                    <select onchange="window.__updateOrderStatus('${esc(o.id)}',this.value)" class="t-input rounded-lg px-2 py-1 text-[11px]">
+                      ${["pending_staff", "sent_kitchen", "preparing", "ready", "served", "cancelled"].map((st) => `<option value="${st}" ${o.status === st ? "selected" : ""}>${st}</option>`).join("")}
+                    </select>
+                  </td>
+                  <td class="p-3">
+                    <button onclick="window.__toggleOrderPaid('${esc(o.id)}')" class="px-2.5 py-1 rounded-full font-bold text-[10px] ${o.paymentStatus === "paid" ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}">${o.paymentStatus === "paid" ? "PAID" : "UNPAID"}</button>
+                  </td>
+                  <td class="p-3"><button onclick="window.__delConfirm('orders','${esc(o.id)}')" class="text-red-600 font-bold">${state.pendingDeleteKey === `orders:${o.id}` ? "Sure?" : "Del"}</button></td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    /* =====================================================================
+       18. MAIN RENDER
+       ===================================================================== */
+    function render() {
+      const root = document.getElementById("app");
+      if (!root) return;
+      if (state.portal === "staff") root.innerHTML = renderStaffPortal();
+      else if (state.portal === "chef") root.innerHTML = renderChefPortal();
+      else if (state.portal === "admin") root.innerHTML = renderAdminPortal();
+      else root.innerHTML = renderCustomerView();
+    }
+
+    /* =====================================================================
+       19. GLOBAL EVENT HANDLERS
+       ===================================================================== */
+    window.__setCustomerTab = (t) => { state.customerTab = t; render(); window.scrollTo(0, 0); };
+    window.__setAdminTab = (t) => { state.adminTab = t; state.pendingDeleteKey = null; render(); };
+    window.__setKdsMobileCol = (c) => { state.kdsMobileCol = c; render(); };
+    window.__setSearch = (v) => { state.search = v; render(); };
+    window.__setCat = (c) => { state.category = c; render(); };
+    window.__setDiet = (d) => { state.dietFilter = d; render(); };
+    window.__copyAny = (t, m) => copyText(t, m);
+    window.__copyRules = () => copyText(FIRESTORE_RULES_TEXT, "Firestore Security Rules copied!");
+    window.__dlQr = (u, f) => downloadQrPng(u, f);
+    window.__chgGuests = (d) => { state.billGuests = Math.min(12, Math.max(1, state.billGuests + d)); render(); };
+    window.__setTip = (v) => { state.billTipMode = v; render(); };
+    window.__setCustomTip = (v) => { state.billCustomTip = Number(v || 0); render(); };
+
+    /* Audio Controls */
+    window.__toggleSoundBtn = async () => {
+      if (!isAudioUnlocked()) {
+        state.soundEnabled = true;
+        localStorage.setItem(SOUND_PREF_KEY, "true");
+        await unlockAudio(false);
+        toast("Sound alerts enabled!", "success");
+      } else {
+        state.soundEnabled = !state.soundEnabled;
+        localStorage.setItem(SOUND_PREF_KEY, String(state.soundEnabled));
+        updateSoundBadgesInDom();
+      }
+      render();
+    };
+    window.__testBellBtn = async () => {
+      state.soundEnabled = true;
+      localStorage.setItem(SOUND_PREF_KEY, "true");
+      await unlockAudio(false);
+      toast("🔔 Service bell chime played!", "info");
+    };
+    window.__toggleRepeatChime = () => {
+      state.repeatChime = !state.repeatChime;
+      localStorage.setItem(REPEAT_PREF_KEY, String(state.repeatChime));
+      render();
+    };
+
+    /* Owner Auth */
+    window.__adminLoginPopup = async () => {
+      state.adminAuthError = "";
+      try {
+        await signInWithPopup(auth, new GoogleAuthProvider());
+      } catch (err) {
+        state.adminAuthError = formatAuthError(err);
+        render();
+      }
+    };
+    window.__adminLoginRedirect = async () => {
+      state.adminAuthError = "";
+      try {
+        await signInWithRedirect(auth, new GoogleAuthProvider());
+      } catch (err) {
+        state.adminAuthError = formatAuthError(err);
+        render();
+      }
+    };
+    window.__adminSignOut = async () => {
+      await signOut(auth);
+      state.user = null;
+      render();
+    };
+
+    /* Staff & Chef PIN Auth (Matched strictly against Firestore `staff` collection) */
+    window.__staffPinLogin = (e) => {
+      e.preventDefault();
+      const pin = String(new FormData(e.target).get("pin") || "").trim();
+      const match = state.staff.find((s) => s.active !== false && ["waiter", "manager"].includes(s.role) && String(s.pin) === pin);
+      if (match) {
+        state.staffSession = { id: match.id, name: match.name, role: match.role };
+        state.pinError = "";
+        unlockAudio(true);
+        render();
+      } else {
+        state.pinError = "Invalid PIN or inactive staff account.";
+        render();
+      }
+    };
+    window.__staffLogout = () => { state.staffSession = null; if (isOwner()) window.__switchPortal("admin"); else render(); };
+
+    window.__chefPinLogin = (e) => {
+      e.preventDefault();
+      const pin = String(new FormData(e.target).get("pin") || "").trim();
+      const match = state.staff.find((s) => s.active !== false && ["chef", "manager"].includes(s.role) && String(s.pin) === pin);
+      if (match) {
+        state.chefSession = { id: match.id, name: match.name, role: match.role };
+        state.pinError = "";
+        unlockAudio(true);
+        render();
+      } else {
+        state.pinError = "Invalid PIN or inactive chef account.";
+        render();
+      }
+    };
+    window.__chefLogout = () => { state.chefSession = null; if (isOwner()) window.__switchPortal("admin"); else render(); };
+
+    /* Settings & Live Accent Palette */
+    window.__previewPalette = (paletteId) => {
+      state.settings = { ...state.settings, palette: paletteId };
+      applyPaletteToRoot(paletteId);
+      render();
+    };
+    window.__saveSettings = async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const fullSettings = {
+        ...state.settings,
+        name: String(fd.get("name") || "").trim(),
+        tagline: String(fd.get("tagline") || "").trim(),
+        palette: state.settings.palette || "saffron",
+        gstPercent: Number(fd.get("gstPercent") || 5),
+        orderFlow: String(fd.get("orderFlow") || "staff_approve"),
+        wifiSsid: String(fd.get("wifiSsid") || "").trim(),
+        wifiPass: String(fd.get("wifiPass") || "").trim(),
+        upiId: String(fd.get("upiId") || "").trim(),
+        qrBaseUrl: String(fd.get("qrBaseUrl") || "").trim(),
+        contactEmail: String(fd.get("contactEmail") || "").trim(),
+        receiptFooter: String(fd.get("receiptFooter") || "").trim()
+      };
+      try {
+        await setDoc(doc(db, "settings", "restaurant"), fullSettings, { merge: true });
+        state.settings = fullSettings;
+        qrSvgCache.clear();
+        applyBranding();
+        toast("Branding & settings saved!", "success");
+        render();
+      } catch (err) {
+        toast(err?.message || "Save failed — check Firestore rules.", "error");
+      }
+    };
+
+    /* Customer Table Picker, Cart, Orders & Calls */
+    window.__openTablePicker = () => {
+      const list = state.tables.length ? state.tables : [{ code: "T1" }];
+      openModal(`
+        <div class="p-5">
+          <div class="flex justify-between items-center mb-3"><h3 class="font-display font-bold text-lg">Select Table</h3><button onclick="window.__closeModal()">✕</button></div>
+          <div class="grid grid-cols-3 gap-2">
+            ${list.map((t) => `<button onclick="window.__pickTable('${esc(t.code)}')" class="p-3 rounded-2xl font-display font-bold ${state.tableCode === t.code ? "t-accent" : "t-surface"}">${esc(t.code)}</button>`).join("")}
+          </div>
+        </div>
+      `, "max-w-xs");
+    };
+    window.__pickTable = (code) => { state.tableCode = code; closeModal(); render(); };
+
+    window.__quickAdd = (dishId) => {
+      const d = getVisibleMenu().find((x) => x.id === dishId);
+      if (!d || d.available === false) return;
+      const ex = state.cart.find((i) => i.dishId === dishId && !i.note && !i.spiceLevel && !(i.addons || []).length);
+      if (ex) ex.qty += 1;
+      else state.cart.push({ key: uid("ci"), dishId: d.id, name: d.name, unitPrice: Number(d.price), qty: 1, spiceLevel: "", addons: [], note: "" });
+      toast(`Added ${d.name}`, "success");
+      render();
+    };
+
+    window.__openDishDetail = (dishId) => {
+      const d = getVisibleMenu().find((x) => x.id === dishId);
+      if (!d) return;
+      openModal(`
+        <div>
+          <div class="relative h-52 overflow-hidden rounded-t-3xl bg-stone-100">${dishImgTag(d)}<button onclick="window.__closeModal()" class="absolute top-3 right-3 w-9 h-9 rounded-full bg-black/55 text-white font-bold">✕</button></div>
+          <form onsubmit="window.__addDishFromModal(event,'${esc(d.id)}')" class="p-5 space-y-3 text-xs">
+            <div class="flex items-center gap-2"><span class="diet-dot ${d.veg ? "" : "nonveg"}"></span><span class="t-muted font-semibold">${d.prepTime || 15} mins</span></div>
+            <h3 class="font-display font-bold text-xl">${esc(d.name)}</h3>
+            <p class="t-muted">${esc(d.description || "")}</p>
+            <div>
+              <div class="font-bold uppercase t-muted mb-1">Spice Level</div>
+              <select name="spiceLevel" class="w-full t-input rounded-xl px-3 py-2">
+                <option value="">Chef's Standard</option><option>Mild</option><option>Medium</option><option>Spicy</option><option>Extra Spicy</option>
+              </select>
+            </div>
+            ${(d.addons || []).length ? `
+              <div class="space-y-1.5">
+                <div class="font-bold uppercase t-muted">Add-ons</div>
+                ${d.addons.map((a, i) => `<label class="flex justify-between p-2.5 rounded-xl border t-border"><span class="flex gap-2"><input type="checkbox" name="addon" value="${i}" />${esc(a.label)}</span><span class="font-mono">+${money(a.price)}</span></label>`).join("")}
+              </div>
+            ` : ""}
+            <input name="note" placeholder="Cooking note (e.g. no onion, less oil)" class="w-full t-input rounded-xl px-3 py-2.5" />
+            <div class="flex gap-2">
+              <input name="qty" type="number" min="1" max="20" value="1" class="w-16 t-input rounded-xl text-center font-mono font-bold" />
+              <button type="submit" ${d.available === false ? "disabled" : ""} class="flex-1 tap-min rounded-2xl t-accent font-bold text-sm">Add to Order · ${money(d.price)}</button>
+            </div>
+          </form>
+        </div>
+      `, "max-w-sm");
+    };
+
+    window.__addDishFromModal = (e, dishId) => {
+      e.preventDefault();
+      const d = getVisibleMenu().find((x) => x.id === dishId);
+      if (!d) return;
+      const fd = new FormData(e.target);
+      const addons = fd.getAll("addon").map((i) => d.addons?.[Number(i)]).filter(Boolean);
+      const unitPrice = Number(d.price) + addons.reduce((s, a) => s + Number(a.price || 0), 0);
+      state.cart.push({
+        key: uid("ci"),
+        dishId: d.id,
+        name: d.name,
+        unitPrice,
+        qty: Math.max(1, Number(fd.get("qty") || 1)),
+        spiceLevel: String(fd.get("spiceLevel") || ""),
+        addons: addons.map((a) => a.label),
+        note: String(fd.get("note") || "").trim()
+      });
+      closeModal();
+      toast(`Added ${d.name}`, "success");
+      render();
+    };
+
+    window.__openCartModal = () => {
+      const sub = state.cart.reduce((s, i) => s + i.unitPrice * i.qty, 0);
+      const gst = (sub * Number(state.settings.gstPercent ?? 5)) / 100;
+      openModal(`
+        <div class="p-5 space-y-4">
+          <div class="flex justify-between items-center"><h3 class="font-display font-bold text-xl">Your Order · ${esc(state.tableCode)}</h3><button onclick="window.__closeModal()">✕</button></div>
+          <div class="space-y-2.5 max-h-56 overflow-y-auto">
+            ${state.cart.map((i) => `
+              <div class="flex items-center justify-between gap-2 pb-2 border-b t-border">
+                <div class="min-w-0">
+                  <div class="text-xs font-bold truncate">${esc(i.name)}</div>
+                  <div class="text-[11px] font-mono t-muted">${money(i.unitPrice * i.qty)}</div>
+                </div>
+                <div class="flex items-center gap-2 bg-black/5 rounded-xl p-1">
+                  <button onclick="window.__cartStep('${esc(i.key)}',-1)" class="w-7 h-7 rounded-lg bg-white font-bold">−</button>
+                  <span class="font-mono text-xs font-bold w-4 text-center">${i.qty}</span>
+                  <button onclick="window.__cartStep('${esc(i.key)}',1)" class="w-7 h-7 rounded-lg bg-white font-bold">+</button>
+                </div>
+              </div>
+            `).join("")}
+          </div>
+          <div class="text-xs space-y-1">
+            <div class="flex justify-between t-muted"><span>Subtotal</span><span class="font-mono">${money(sub)}</span></div>
+            <div class="flex justify-between t-muted"><span>GST (${state.settings.gstPercent}%)</span><span class="font-mono">${money(gst)}</span></div>
+            <div class="flex justify-between font-bold text-base pt-2 border-t t-border"><span>Total</span><span class="font-mono">${money(sub + gst)}</span></div>
+          </div>
+          <button onclick="window.__placeOrder()" class="w-full tap-min rounded-2xl t-accent font-bold text-sm shadow-lg">Place Order →</button>
+        </div>
+      `, "max-w-sm");
+    };
+    window.__cartStep = (k, d) => {
+      const it = state.cart.find((x) => x.key === k);
+      if (!it) return;
+      it.qty += d;
+      if (it.qty <= 0) state.cart = state.cart.filter((x) => x.key !== k);
+      if (!state.cart.length) closeModal();
+      else window.__openCartModal();
+      render();
+    };
+
+    window.__placeOrder = async () => {
+      if (!state.cart.length) return;
+      const sub = state.cart.reduce((s, i) => s + i.unitPrice * i.qty, 0);
+      const gst = (sub * Number(state.settings.gstPercent ?? 5)) / 100;
+      const id = uid("ord");
+      const nowMs = Date.now();
+      const status = state.settings.orderFlow === "direct_kitchen" ? "sent_kitchen" : "pending_staff";
+      const payload = {
+        id,
+        orderNumber: Math.floor(100 + Math.random() * 899),
+        tableId: state.tableCode,
+        status,
+        paymentStatus: "unpaid",
+        items: state.cart.map((c) => ({ name: c.name, qty: c.qty, unitPrice: c.unitPrice, spiceLevel: c.spiceLevel || "", addons: c.addons || [], note: c.note || "" })),
+        subtotal: sub,
+        gstAmount: gst,
+        total: sub + gst,
+        createdAtMs: nowMs,
+        createdAt: serverTimestamp(),
+        ...(status === "sent_kitchen" ? { sentToKitchenAtMs: nowMs } : {})
+      };
+      try {
+        await setDoc(doc(db, "orders", id), payload);
+        state.cart = [];
+        state.customerTab = "orders";
+        closeModal();
+        toast("Order placed successfully!", "success");
+        render();
+      } catch (err) {
+        toast(err?.message || "Could not place order", "error");
+      }
+    };
+
+    /* Quick Service / Clean Table Calls (with createdAtMs + localStorage persistence) */
+    window.__openCallModal = () => {
+      openModal(`
+        <div class="p-5">
+          <div class="flex justify-between items-center mb-3"><h3 class="font-display font-bold text-lg">Table ${esc(state.tableCode)} · Request</h3><button onclick="window.__closeModal()">✕</button></div>
+          <div class="grid grid-cols-2 gap-2.5">
+            ${["Call Waiter", "Clean Table", "Water / Cutlery", "Request Bill"].map((type) => `
+              <button onclick="window.__sendCall('${type}')" class="tap-min p-3 rounded-2xl t-surface text-xs font-bold hover:t-accent-soft">${type}</button>
+            `).join("")}
+          </div>
+        </div>
+      `, "max-w-xs");
+    };
+    window.__sendCall = async (type) => {
+      const id = uid("call");
+      const nowMs = Date.now();
+      const callObj = { id, tableId: state.tableCode, type, status: "open", createdAtMs: nowMs };
+      state.optimisticCall = callObj;
+      saveLocalCall(callObj);
+      closeModal();
+      render();
+      try {
+        await setDoc(doc(db, "calls", id), { ...callObj, createdAt: serverTimestamp() });
+        toast(`${type} — Staff notified!`, "success");
+      } catch (err) {
+        toast(err?.message || "Call failed", "error");
+      }
+    };
+    window.__cancelCall = async (id) => {
+      state.optimisticCall = null;
+      saveLocalCall(null);
+      render();
+      try {
+        await updateDoc(doc(db, "calls", id), { status: "cancelled" });
+        toast("Request cancelled", "info");
+      } catch {}
+    };
+    window.__resolveCall = async (id) => {
+      try {
+        await updateDoc(doc(db, "calls", id), { status: "resolved" });
+        toast("Marked done!", "success");
+      } catch (err) { toast(err?.message || "Failed", "error"); }
+    };
+
+    /* Order Status & Payments */
+    window.__sendOrderToKitchen = async (id) => {
+      try {
+        await updateDoc(doc(db, "orders", id), { status: "sent_kitchen", sentToKitchenAtMs: Date.now() });
+        toast("Sent to Kitchen KDS!", "success");
+      } catch (err) { toast(err?.message || "Failed", "error"); }
+    };
+    window.__updateOrderStatus = async (id, status) => {
+      try {
+        await updateDoc(doc(db, "orders", id), { status });
+        toast(`Status: ${status}`, "success");
+      } catch (err) { toast(err?.message || "Failed", "error"); }
+    };
+    window.__toggleOrderPaid = async (id) => {
+      const o = state.orders.find((x) => x.id === id);
+      if (!o) return;
+      const next = o.paymentStatus === "paid" ? "unpaid" : "paid";
+      await updateDoc(doc(db, "orders", id), { paymentStatus: next });
+    };
+    window.__markTablePaid = async (code) => {
+      const list = getUnpaidTableOrders(code);
+      const batch = writeBatch(db);
+      list.forEach((o) => batch.update(doc(db, "orders", o.id), { paymentStatus: "paid", status: "served" }));
+      await batch.commit();
+      toast(`Table ${code} marked paid!`, "success");
+    };
+
+    /* Receipts & Reviews */
+    window.__setRevStar = (n) => { state.reviewRating = n; render(); };
+    window.__toggleRevTag = (t) => { state.reviewTags = state.reviewTags.includes(t) ? state.reviewTags.filter((x) => x !== t) : [...state.reviewTags, t]; render(); };
+    window.__submitReview = async () => {
+      const id = uid("rev");
+      try {
+        await setDoc(doc(db, "reviews", id), {
+          id, tableId: state.tableCode, rating: state.reviewRating, tags: state.reviewTags,
+          comment: state.reviewComment.trim(), createdAtMs: Date.now(), createdAt: serverTimestamp()
+        });
+        state.reviewSubmitted = true;
+        toast("Thank you for your review!", "success");
+        render();
+      } catch (err) { toast(err?.message || "Failed to save review", "error"); }
+    };
+    function receiptText() {
+      const b = getTableBill(state.tableCode);
+      return `${state.settings.name}\nTable: ${state.tableCode}\n${b.items.map((i) => `${i.qty}x ${i.name} - ${money(i.lineTotal)}`).join("\n")}\nSubtotal: ${money(b.subtotal)}\nGST (${b.gstPct}%): ${money(b.gst)}\nTip: ${money(b.tip)}\nTOTAL: ${money(b.total)}\n${state.settings.receiptFooter || ""}`;
+    }
+    window.__copyReceipt = () => copyText(receiptText(), "Receipt copied!");
+    window.__emailReceipt = () => {
+      if (!state.customerEmail) return toast("Enter your email first", "warn");
+      window.open(`mailto:${encodeURIComponent(state.customerEmail)}?subject=${encodeURIComponent("Receipt — " + state.settings.name)}&body=${encodeURIComponent(receiptText())}`, "_blank");
+    };
+    window.__printReceipt = () => {
+      document.getElementById("print-area").innerHTML = `<pre style="font-family:monospace;font-size:12px;max-width:340px;margin:0 auto;white-space:pre-wrap;">${esc(receiptText())}</pre>`;
+      window.print();
+    };
+
+    /* Admin Menu, 86 Modal, Seed Starter Menu */
+    window.__seedStarterMenu = async () => {
+      try {
+        const batch = writeBatch(db);
+        STARTER_MENU.forEach((d) => batch.set(doc(db, "menu", d.id), d));
+        await batch.commit();
+        toast("Seeded 8 starter dishes!", "success");
+      } catch (err) { toast(err?.message || "Seed failed", "error"); }
+    };
+    window.__open86Modal = () => {
+      const dishes = getVisibleMenu();
+      openModal(`
+        <div class="p-5 space-y-3">
+          <div class="flex justify-between items-center"><h3 class="font-display font-bold text-lg">86 / Sold Out Toggle</h3><button onclick="window.__closeModal()">✕</button></div>
+          <div class="space-y-2 max-h-72 overflow-y-auto">
+            ${dishes.map((d) => `
+              <div class="flex items-center justify-between p-2.5 rounded-xl t-bg text-xs">
+                <span class="font-bold truncate pr-2">${esc(d.name)}</span>
+                <button onclick="window.__toggleDishAvail('${esc(d.id)}')" class="px-3 py-1.5 rounded-lg font-bold ${d.available === false ? "bg-red-100 text-red-700" : "bg-emerald-100 text-emerald-700"}">${d.available === false ? "Sold Out" : "Available"}</button>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      `, "max-w-sm");
+    };
+    window.__toggleDishAvail = async (id) => {
+      const d = state.menu.find((x) => x.id === id);
+      if (!d) return;
+      await updateDoc(doc(db, "menu", id), { available: d.available === false ? true : false });
+    };
+    window.__openDishEditor = (dishId = "") => {
+      const d = state.menu.find((x) => x.id === dishId) || { name: "", category: "Starters", price: 250, veg: true, spice: 1, prepTime: 15, description: "", image: "", available: true };
+      openModal(`
+        <form onsubmit="window.__saveDish(event,'${esc(dishId)}')" class="p-5 space-y-3 text-xs">
+          <div class="flex justify-between items-center"><h3 class="font-display font-bold text-lg">${dishId ? "Edit Dish" : "Add Dish"}</h3><button type="button" onclick="window.__closeModal()">✕</button></div>
+          <input name="name" required value="${esc(d.name)}" placeholder="Dish Name" class="w-full t-input rounded-xl px-3 py-2.5" />
+          <div class="grid grid-cols-2 gap-2">
+            <input name="category" value="${esc(d.category)}" placeholder="Category" class="t-input rounded-xl px-3 py-2.5" />
+            <input name="price" type="number" required value="${esc(d.price)}" placeholder="Price (₹)" class="t-input rounded-xl px-3 py-2.5 font-mono" />
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            <select name="veg" class="t-input rounded-xl px-2 py-2.5"><option value="true" ${d.veg ? "selected" : ""}>Veg</option><option value="false" ${!d.veg ? "selected" : ""}>Non-Veg</option></select>
+            <input name="spice" type="number" min="0" max="3" value="${esc(d.spice || 1)}" placeholder="Spice" class="t-input rounded-xl px-2 py-2.5" />
+            <input name="prepTime" type="number" value="${esc(d.prepTime || 15)}" placeholder="Min" class="t-input rounded-xl px-2 py-2.5" />
+          </div>
+          <input id="dish-img-inp" name="image" value="${esc(d.image || "")}" placeholder="Image URL or upload file below" class="w-full t-input rounded-xl px-3 py-2.5" />
+          <input type="file" accept="image/*" onchange="window.__compressImg(this)" class="w-full text-[11px] t-muted" />
+          <textarea name="description" rows="2" placeholder="Description" class="w-full t-input rounded-xl px-3 py-2.5">${esc(d.description || "")}</textarea>
+          <button type="submit" class="w-full tap-min rounded-2xl t-accent font-bold">Save Dish</button>
+        </form>
+      `, "max-w-md");
+    };
+    window.__compressImg = (input) => {
+      const file = input.files?.[0];
+      if (!file) return;
+      const r = new FileReader();
+      r.onload = (ev) => {
+        const img = new Image();
+        img.onload = () => {
+          const scale = Math.min(1, 600 / img.width);
+          const c = document.createElement("canvas");
+          c.width = Math.round(img.width * scale);
+          c.height = Math.round(img.height * scale);
+          c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+          document.getElementById("dish-img-inp").value = c.toDataURL("image/jpeg", 0.72);
+          toast("Image compressed & ready!", "success");
+        };
+        img.src = ev.target.result;
+      };
+      r.readAsDataURL(file);
+    };
+    window.__saveDish = async (e, dishId) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const id = dishId || uid("dish");
+      await setDoc(doc(db, "menu", id), {
+        id, name: String(fd.get("name")), category: String(fd.get("category") || "Mains"),
+        price: Number(fd.get("price")), veg: fd.get("veg") === "true", spice: Number(fd.get("spice") || 0),
+        prepTime: Number(fd.get("prepTime") || 15), image: String(fd.get("image") || ""),
+        description: String(fd.get("description") || ""), available: true
+      }, { merge: true });
+      closeModal();
+      toast("Dish saved!", "success");
+    };
+
+    /* Admin Staff Management */
+    window.__openStaffEditor = (staffId = "") => {
+      const st = state.staff.find((x) => x.id === staffId) || { name: "", role: "waiter", phone: "", pin: "", active: true };
+      openModal(`
+        <form onsubmit="window.__saveStaff(event,'${esc(staffId)}')" class="p-5 space-y-3 text-xs">
+          <div class="flex justify-between items-center"><h3 class="font-display font-bold text-lg">${staffId ? "Edit Staff" : "Add Staff"}</h3><button type="button" onclick="window.__closeModal()">✕</button></div>
+          <input name="name" required value="${esc(st.name)}" placeholder="Full Name" class="w-full t-input rounded-xl px-3 py-2.5" />
+          <select name="role" class="w-full t-input rounded-xl px-3 py-2.5">
+            <option value="waiter" ${st.role === "waiter" ? "selected" : ""}>Waiter</option>
+            <option value="chef" ${st.role === "chef" ? "selected" : ""}>Chef</option>
+            <option value="manager" ${st.role === "manager" ? "selected" : ""}>Manager</option>
+          </select>
+          <input name="phone" value="${esc(st.phone || "")}" placeholder="Phone Number" class="w-full t-input rounded-xl px-3 py-2.5" />
+          <input name="pin" required maxlength="6" pattern="\\d{4,6}" value="${esc(st.pin || "")}" placeholder="4-Digit PIN (e.g. 1234)" class="w-full t-input rounded-xl px-3 py-2.5 font-mono" />
+          <button type="submit" class="w-full tap-min rounded-2xl t-accent font-bold">Save Staff</button>
+        </form>
+      `, "max-w-xs");
+    };
+    window.__saveStaff = async (e, staffId) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const id = staffId || uid("stf");
+      await setDoc(doc(db, "staff", id), {
+        id, name: String(fd.get("name")).trim(), role: String(fd.get("role")),
+        phone: String(fd.get("phone") || "").trim(), pin: String(fd.get("pin")).trim(), active: true
+      }, { merge: true });
+      closeModal();
+      toast("Staff saved!", "success");
+    };
+    window.__toggleStaffActive = async (id) => {
+      const st = state.staff.find((x) => x.id === id);
+      if (st) await updateDoc(doc(db, "staff", id), { active: st.active === false ? true : false });
+    };
+
+    /* Admin Tables: Single & Bulk Add via writeBatch */
+    window.__openAddTableModal = (tab = "single") => {
+      openModal(`
+        <div class="p-5 space-y-4">
+          <div class="flex justify-between items-center"><h3 class="font-display font-bold text-xl">Add Tables</h3><button onclick="window.__closeModal()">✕</button></div>
+          <div class="grid grid-cols-2 gap-1.5 bg-black/5 p-1 rounded-xl text-xs font-bold">
+            <button onclick="window.__openAddTableModal('single')" class="py-2 rounded-lg ${tab === "single" ? "bg-white shadow-sm" : "t-muted"}">Single Table</button>
+            <button onclick="window.__openAddTableModal('bulk')" class="py-2 rounded-lg ${tab === "bulk" ? "bg-white shadow-sm" : "t-muted"}">Bulk Add</button>
+          </div>
+          ${tab === "single" ? `
+            <form onsubmit="window.__addSingleTable(event)" class="space-y-3 text-xs">
+              <input name="code" required placeholder="Table Code (e.g. T1)" class="w-full t-input rounded-xl px-3 py-2.5" />
+              <div class="grid grid-cols-2 gap-2">
+                <input name="zone" value="Main Hall" placeholder="Zone" class="t-input rounded-xl px-3 py-2.5" />
+                <input name="seats" type="number" value="4" min="1" class="t-input rounded-xl px-3 py-2.5" />
+              </div>
+              <button type="submit" class="w-full tap-min rounded-2xl t-accent font-bold">Create Table</button>
+            </form>
+          ` : `
+            <form onsubmit="window.__addBulkTables(event)" class="space-y-3 text-xs">
+              <div class="grid grid-cols-3 gap-2">
+                <label><span class="font-bold t-muted">Prefix</span><input name="prefix" value="T" class="mt-1 w-full t-input rounded-xl px-3 py-2" /></label>
+                <label><span class="font-bold t-muted">From</span><input name="start" type="number" value="1" min="1" class="mt-1 w-full t-input rounded-xl px-3 py-2" /></label>
+                <label><span class="font-bold t-muted">To</span><input name="end" type="number" value="12" min="1" max="100" class="mt-1 w-full t-input rounded-xl px-3 py-2" /></label>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <input name="zone" value="Main Hall" placeholder="Zone" class="t-input rounded-xl px-3 py-2.5" />
+                <input name="seats" type="number" value="4" min="1" class="t-input rounded-xl px-3 py-2.5" />
+              </div>
+              <button type="submit" class="w-full tap-min rounded-2xl t-accent font-bold">Add All Tables</button>
+            </form>
+          `}
+        </div>
+      `, "max-w-sm");
+    };
+    window.__addSingleTable = async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const code = String(fd.get("code")).toUpperCase().trim();
+      await setDoc(doc(db, "tables", `tbl_${code}`), { id: `tbl_${code}`, code, zone: String(fd.get("zone") || "Main Hall"), seats: Number(fd.get("seats") || 4) });
+      closeModal();
+      toast(`Table ${code} created!`, "success");
+    };
+    window.__addBulkTables = async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const prefix = String(fd.get("prefix") || "T").toUpperCase().trim();
+      const start = Number(fd.get("start") || 1);
+      const end = Math.min(start + 50, Number(fd.get("end") || 1));
+      const zone = String(fd.get("zone") || "Main Hall");
+      const seats = Number(fd.get("seats") || 4);
+      const batch = writeBatch(db);
+      for (let i = start; i <= end; i++) {
+        const code = `${prefix}${i}`;
+        batch.set(doc(db, "tables", `tbl_${code}`), { id: `tbl_${code}`, code, zone, seats });
+      }
+      await batch.commit();
+      closeModal();
+      toast(`Tables ${prefix}${start}–${prefix}${end} added!`, "success");
+    };
+
+    window.__printAllQrs = () => {
+      const base = getBaseUrl();
+      document.getElementById("print-area").innerHTML = `
+        <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:18px;">
+          ${state.tables.map((t) => `
+            <div class="print-avoid-break" style="border:2px solid #111;border-radius:16px;padding:18px;text-align:center;">
+              <h2 style="margin:0;font-family:Georgia,serif;">${esc(state.settings.name)}</h2>
+              <p style="font-size:11px;margin:4px 0 10px;">Scan to View Menu &amp; Order</p>
+              <div style="width:150px;margin:0 auto;" class="qr-svg-wrap">${getQrSvg(`${base}?table=${encodeURIComponent(t.code)}`, 4)}</div>
+              <div style="font-size:20px;font-weight:bold;margin-top:8px;">TABLE ${esc(t.code)}</div>
+            </div>
+          `).join("")}
+        </div>
+      `;
+      setTimeout(() => window.print(), 150);
+    };
+
+    /* Two-tap Delete Confirmation */
+    window.__delConfirm = async (colName, id) => {
+      const key = `${colName}:${id}`;
+      if (state.pendingDeleteKey === key) {
+        state.pendingDeleteKey = null;
+        await deleteDoc(doc(db, colName, id));
+        toast("Deleted", "info");
+      } else {
+        state.pendingDeleteKey = key;
+        render();
+        setTimeout(() => { if (state.pendingDeleteKey === key) { state.pendingDeleteKey = null; render(); } }, 3500);
+      }
+    };
+
+    /* CSV Export */
+    window.__exportCsv = () => {
+      const header = ["OrderID", "Table", "Status", "Payment", "Total", "Time"];
+      const rows = state.orders.map((o) => [o.id, o.tableId, o.status, o.paymentStatus, o.total, new Date(o.createdAtMs).toISOString()]);
+      const csv = [header, ...rows].map((r) => r.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+      a.download = `orders-${Date.now()}.csv`;
+      a.click();
+    };
+
+    /* =====================================================================
+       20. PURE-FUN MINI GAMES (Zero Points / Zero Rewards)
+       ===================================================================== */
+    window.__openMemoryGame = () => {
+      const icons = ["🌶️", "🍛", "☕", "🫓", "🍚", "🍰"];
+      const deck = [...icons, ...icons].sort(() => Math.random() - 0.5);
+      let flipped = [], matched = [], moves = 0, start = Date.now();
+      const draw = () => {
+        const won = matched.length === deck.length;
+        const secs = Math.floor((Date.now() - start) / 1000);
+        openModal(`
+          <div class="p-5">
+            <div class="flex justify-between items-center mb-3"><h3 class="font-display font-bold text-lg">Spice Memory Flip</h3><span class="font-mono text-xs t-muted">${moves} moves · ${secs}s</span></div>
+            <div class="grid grid-cols-4 gap-2">
+              ${deck.map((ic, idx) => {
+                const open = flipped.includes(idx) || matched.includes(idx);
+                return `<button onclick="window.__memClick(${idx})" class="h-14 rounded-2xl text-2xl font-bold flex items-center justify-center transition ${open ? "t-accent-soft border t-accent-border" : "t-hero"}">${open ? ic : "?"}</button>`;
+              }).join("")}
+            </div>
+            ${won ? `<div class="mt-3 p-3 rounded-xl bg-emerald-50 text-emerald-800 text-xs font-bold text-center">You matched all pairs in ${moves} moves (${secs}s)!</div>` : ""}
+            <button onclick="window.__closeModal()" class="mt-3 w-full py-2.5 rounded-xl t-surface text-xs font-bold">Close</button>
+          </div>
+        `, "max-w-xs");
+      };
+      window.__memClick = (idx) => {
+        if (flipped.length === 2 || flipped.includes(idx) || matched.includes(idx)) return;
+        flipped.push(idx); draw();
+        if (flipped.length === 2) {
+          moves++;
+          const [a, b] = flipped;
+          if (deck[a] === deck[b]) { matched.push(a, b); flipped = []; draw(); }
+          else setTimeout(() => { flipped = []; draw(); }, 480);
+        }
+      };
+      draw();
+    };
+
+    window.__openTttGame = () => {
+      let b = Array(9).fill(""), over = false, msg = "Your turn (X)";
+      const wins = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+      const winner = (arr) => { for (const [x,y,z] of wins) if (arr[x] && arr[x] === arr[y] && arr[x] === arr[z]) return arr[x]; return null; };
+      const draw = () => {
+        openModal(`
+          <div class="p-5 text-center space-y-3">
+            <h3 class="font-display font-bold text-lg">Tic-Tac-Toe vs Chef</h3>
+            <p class="text-xs t-muted font-semibold">${msg}</p>
+            <div class="grid grid-cols-3 gap-2 max-w-[240px] mx-auto">
+              ${b.map((v, i) => `<button onclick="window.__tttMove(${i})" class="aspect-square rounded-2xl t-surface text-2xl font-display font-bold">${v}</button>`).join("")}
+            </div>
+            <div class="flex gap-2">
+              <button onclick="window.__openTttGame()" class="flex-1 py-2.5 rounded-xl t-accent-soft text-xs font-bold">Restart</button>
+              <button onclick="window.__closeModal()" class="flex-1 py-2.5 rounded-xl t-surface text-xs font-bold">Close</button>
+            </div>
+          </div>
+        `, "max-w-xs");
+      };
+      window.__tttMove = (i) => {
+        if (over || b[i]) return;
+        b[i] = "X";
+        if (winner(b)) { over = true; msg = "You win! 🎉"; draw(); return; }
+        const empty = b.map((v, k) => v ? null : k).filter((v) => v !== null);
+        if (!empty.length) { over = true; msg = "It's a draw!"; draw(); return; }
+        b[empty[Math.floor(Math.random() * empty.length)]] = "O";
+        if (winner(b)) { over = true; msg = "Chef wins! 👨‍🍳"; }
+        draw();
+      };
+      draw();
+    };
+
+    window.__openTriviaGame = () => {
+      const qs = [
+        { q: "Which spice gives Hyderabadi Biryani its golden aroma?", a: ["Saffron", "Turmeric", "Paprika"], c: 0 },
+        { q: "What is the clay cup for Masala Chai called?", a: ["Lota", "Kulhad", "Matka"], c: 1 },
+        { q: "Which lentil is used in classic Dal Makhani?", a: ["Whole Black Urad", "Yellow Moong", "Toor Dal"], c: 0 },
+        { q: "Byadgi chillies originate from which state?", a: ["Kerala", "Karnataka", "Assam"], c: 1 },
+        { q: "The pastry dough sealing a Dum Biryani is called?", a: ["Parda", "Roti", "Papad"], c: 0 }
+      ];
+      let i = 0, score = 0;
+      const draw = () => {
+        if (i >= qs.length) {
+          openModal(`<div class="p-6 text-center space-y-3"><div class="text-4xl">🏆</div><h3 class="font-display font-bold text-xl">Score: ${score}/${qs.length}</h3><p class="text-xs t-muted">${score >= 4 ? "True culinary connoisseur!" : "Fun round! Thanks for playing."}</p><button onclick="window.__closeModal()" class="w-full py-2.5 rounded-xl t-accent font-bold text-xs">Done</button></div>`, "max-w-xs");
+          return;
+        }
+        const cur = qs[i];
+        openModal(`<div class="p-5 space-y-3"><div class="text-[11px] font-mono t-muted">Question ${i + 1}/${qs.length}</div><h3 class="font-display font-bold text-base">${esc(cur.q)}</h3><div class="space-y-2">${cur.a.map((opt, idx) => `<button onclick="window.__trivAns(${idx === cur.c})" class="w-full p-3 rounded-xl t-surface text-left text-xs font-semibold hover:t-accent-soft">${esc(opt)}</button>`).join("")}</div></div>`, "max-w-xs");
+      };
+      window.__trivAns = (ok) => { if (ok) score++; i++; draw(); };
+      draw();
+    };
+
+    /* Boot App */
+    applyBranding();
+    startListeners();
+    render();
+  </script>
+</body>
+</html>
